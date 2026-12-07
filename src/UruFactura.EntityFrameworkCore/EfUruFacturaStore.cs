@@ -121,8 +121,8 @@ public sealed class EfUruFacturaStore<TContext>(IDbContextFactory<TContext> cont
         {
             // El número ya está registrado. Si otra emisión avanzó el CAE (según el orden de las sentencias, la base
             // puede informar la carrera como clave duplicada), se vuelve a numerar; si no, los rangos se superponen.
-            await using var otra = await contextFactory.CreateDbContextAsync(CancellationToken.None);
-            var actual = await Del(otra.Set<CaeEntity>(), emitido.Cae).AsNoTracking().SingleOrDefaultAsync(CancellationToken.None);
+            await using var otra = await contextFactory.CreateDbContextAsync(cancellationToken);
+            var actual = await Del(otra.Set<CaeEntity>(), emitido.Cae).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
             if (actual is null || actual.UltimoNroUsado != ultimoNroUsadoLeido)
                 return false;
             throw new UruFacturaException($"El CFE {emitido} ya está registrado: revise los rangos de los CAE de la serie.", ex);
