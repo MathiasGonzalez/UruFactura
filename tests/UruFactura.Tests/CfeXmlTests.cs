@@ -380,7 +380,7 @@ public class CfeXmlTests
     [Fact]
     public void CuentaAjenaDeMandanteIvaMinimo_UsaElIndicador16SinMntBruto3()
     {
-        // K-C1 (formato v25): la DGI rechaza una venta por cuenta ajena con MntBruto 3.
+        // K-C1: la DGI rechaza una venta por cuenta ajena con MntBruto 3.
         var cfe = TestData.CfeValido(TipoCfe.ETicketCuentaAjena) with { Detalle = [TestData.Linea(iva: IndicadorFacturacion.IvaMinimoMonotributo)] };
 
         var doc = XmlDe(cfe, TestData.Cae(TipoCfe.ETicketCuentaAjena));

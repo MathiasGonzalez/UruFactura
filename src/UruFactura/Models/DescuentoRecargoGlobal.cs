@@ -15,11 +15,14 @@ public sealed record DescuentoRecargoGlobal
     /// <summary>Descripción (hasta 100 caracteres).</summary>
     public string Glosa { get; init; } = string.Empty;
 
-    /// <summary>Monto sin IVA, en la moneda del comprobante. Si es cero se usa <see cref="Porcentaje"/>.</summary>
+    /// <summary>
+    /// Monto, en la moneda del comprobante y expresado como las líneas: con IVA (o IMEBA y adicionales) incluido si
+    /// <see cref="Cfe.MontosBrutos"/> lo indica. Si es cero se usa <see cref="Porcentaje"/>.
+    /// </summary>
     public decimal Monto { get; init; }
 
     /// <summary>
-    /// Porcentaje (de 0 a 100, con hasta 3 decimales) de la suma de las líneas con el mismo
+    /// Porcentaje (mayor a 0 y hasta 100, con hasta 3 decimales) de la suma de las líneas con el mismo
     /// <see cref="IndFact"/>. Se usa si <see cref="Monto"/> es cero.
     /// </summary>
     public decimal? Porcentaje { get; init; }

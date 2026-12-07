@@ -33,6 +33,8 @@ public static class FirmaDigital
     /// </remarks>
     public static X509Certificate2? VerificarFirma(string xmlFirmado, X509Certificate2? certificadoDelSobre = null)
     {
+        List<X509Certificate2> certificados = [];
+        X509Certificate2? firmante = null;
         try
         {
             // Puede ser un CFE de un tercero: se carga sin DTD.
@@ -49,18 +51,22 @@ public static class FirmaDigital
 
             // El firmante es el certificado de KeyInfo (puede venir con su cadena) cuya clave verifica la firma.
             var datos = signedXml.KeyInfo.OfType<KeyInfoX509Data>().ToList();
-            var certificados = datos.SelectMany(d => d.Certificates?.OfType<X509Certificate2>() ?? []).ToList();
+            certificados = datos.SelectMany(d => d.Certificates?.OfType<X509Certificate2>() ?? []).ToList();
             if (certificados.Count == 0 && certificadoDelSobre is not null
                 && datos.SelectMany(d => d.IssuerSerials?.OfType<X509IssuerSerial>() ?? []).Any(s => MismoSerial(s.SerialNumber, certificadoDelSobre)))
                 certificados.Add(X509CertificateLoader.LoadCertificate(certificadoDelSobre.RawData));
-            var firmante = certificados.FirstOrDefault(c => signedXml.CheckSignature(c, verifySignatureOnly: true));
-            foreach (var otro in certificados.Where(c => c != firmante))
-                otro.Dispose();
+            firmante = certificados.FirstOrDefault(c => signedXml.CheckSignature(c, verifySignatureOnly: true));
             return firmante;
         }
         catch (Exception)
         {
-            return null;
+            return firmante = null;
+        }
+        finally
+        {
+            // Se liberan los certificados que no se devuelven, también si la verificación falló.
+            foreach (var otro in certificados.Where(c => c != firmante))
+                otro.Dispose();
         }
     }
 

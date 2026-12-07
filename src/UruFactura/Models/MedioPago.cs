@@ -12,6 +12,6 @@ public sealed record MedioPago
     /// <summary>Código asignado al medio de pago (hasta 3 dígitos, opcional).</summary>
     public int? Codigo { get; init; }
 
-    /// <summary>Orden de impresión (1-99, opcional).</summary>
+    /// <summary>Orden de impresión (<c>OrdenMP</c>, de 0 a 99, opcional).</summary>
     public int? Orden { get; init; }
 }

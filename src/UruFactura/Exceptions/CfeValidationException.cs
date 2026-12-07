@@ -3,7 +3,7 @@ namespace UruFactura;
 /// <summary>
 /// El CFE no es válido: no se emitió ni se consumió ningún número.
 /// </summary>
-public class CfeValidationException : UruFacturaException
+public sealed class CfeValidationException : UruFacturaException
 {
     /// <summary>Errores de validación, con la propiedad afectada de cada uno.</summary>
     public IReadOnlyList<ErrorValidacion> Errores { get; }

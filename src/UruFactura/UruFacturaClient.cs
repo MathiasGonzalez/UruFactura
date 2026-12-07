@@ -140,6 +140,7 @@ public sealed class UruFacturaClient : IUruFacturaClient
     /// <inheritdoc />
     public IReadOnlyList<ErrorValidacion> Validar(Cfe cfe)
     {
+        ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(cfe);
         return Resolver(cfe, HoraUruguay.Hoy(_reloj)).Errores;
     }
@@ -161,7 +162,8 @@ public sealed class UruFacturaClient : IUruFacturaClient
         // El reintento de una emisión que ya se completó no emite otro comprobante.
         if (!string.IsNullOrWhiteSpace(documento.NroInterno)
             && (await _store.BuscarCfesAsync(documento.NroInterno, cancellationToken))
-                .FirstOrDefault(c => c.Tipo == documento.Tipo && c.EstadoDgi != EstadoCfe.Rechazado) is { } existente)
+                .FirstOrDefault(c => c.Tipo == documento.Tipo
+                    && c.SituacionEnReporte is not (SituacionReporte.Anulado or SituacionReporte.Excluido)) is { } existente)
             throw new CfeDuplicadoException(existente);
 
         var totales = documento.CalcularTotales();
@@ -205,14 +207,28 @@ public sealed class UruFacturaClient : IUruFacturaClient
             FechaEmision = cfe.FechaEmision ?? hoy,
             Emisor = emisor with { Telefonos = Copia(emisor.Telefonos) },
             Detalle = Copia(cfe.Detalle) is { Count: > 0 } detalle
-                ? [.. detalle.Select(l => l with { Codigos = Copia(l.Codigos), Retenciones = Copia(l.Retenciones) })]
+                ? [.. detalle.Select(l => l with
+                {
+                    Subdescuentos = Copia(l.Subdescuentos),
+                    Subrecargos = Copia(l.Subrecargos),
+                    Codigos = Copia(l.Codigos),
+                    Retenciones = Copia(l.Retenciones),
+                })]
                 : [],
+            SubtotalesInformativos = Copia(cfe.SubtotalesInformativos),
             DescuentosRecargos = Copia(cfe.DescuentosRecargos),
             MediosPago = Copia(cfe.MediosPago),
             Referencias = Copia(cfe.Referencias),
         };
 
-        var errores = documento.Validar(hoy, _config.TopeMontoNeto(documento.FechaEmision!.Value));
+        // El tope de 5.000 UI solo lo usan el e-Ticket y la compra de moneda extranjera; con una fecha fuera de rango
+        // el error es de la fecha del CFE, no de la configuración (que en Producción exige la UI de ese año).
+        var fecha = documento.FechaEmision!.Value;
+        var usaTope = Enum.IsDefined(documento.Tipo)
+            && (documento.Tipo.Familia() == FamiliaCfe.Ticket
+                || documento.Tipo.Familia() == FamiliaCfe.Boleta && documento.CompraMonedaExtranjera is not null);
+        var tope = usaTope && fecha <= hoy.AddDays(Cfe.DiasFechaPosterior) ? _config.TopeMontoNeto(fecha) : null;
+        var errores = documento.Validar(hoy, tope);
 
         if (cfe.Emisor is { } propio)
         {
@@ -247,7 +263,7 @@ public sealed class UruFacturaClient : IUruFacturaClient
                 $"Un sobre debe contener entre 1 y {CfeSobre.MaxCfePorSobre} CFE (recibidos: {cfes.Count}).");
         if (cfes.Select(c => (c.Tipo, c.Serie, c.Numero)).Distinct().Count() != cfes.Count)
             throw new UruFacturaException("El sobre incluye el mismo CFE más de una vez.");
-        if (cfes.FirstOrDefault(c => c.Enviado || c.EstadoDgi is not null) is { } enviado)
+        if (cfes.FirstOrDefault(c => c.Enviado) is { } enviado)
             throw new InvalidOperationException(
                 $"El CFE {enviado} ya {(enviado.EstadoDgi is { } estado ? $"tiene resultado de la DGI ({estado})" : "fue recibido por la DGI")}: " +
                 "no se reenvía, porque la DGI lo trataría como duplicado. Su estado se consulta con ConsultarCfeAsync.");

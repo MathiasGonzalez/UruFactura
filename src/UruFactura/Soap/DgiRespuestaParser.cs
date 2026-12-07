@@ -29,7 +29,7 @@ internal static class DgiRespuestaParser
         }
         catch (Exception ex)
         {
-            throw new DgiCommunicationException($"La respuesta de {operacion} no es XML válido.", ex);
+            throw new DgiCommunicationException($"La respuesta de {operacion} no es XML válido.", ex, respuesta: soapXml);
         }
 
         if (Nodo(soap, "Fault") is { } fault)
@@ -41,9 +41,14 @@ internal static class DgiRespuestaParser
         {
             return interpretar(soap);
         }
+        catch (DgiCommunicationException ex) when (ex.Respuesta is null)
+        {
+            // Se conserva el cuerpo para el diagnóstico.
+            throw new DgiCommunicationException(ex.Message, ex, ex.CodigoRespuesta, soapXml);
+        }
         catch (Exception ex) when (ex is not DgiCommunicationException)
         {
-            throw new DgiCommunicationException($"Error al procesar la respuesta de {operacion}.", ex);
+            throw new DgiCommunicationException($"Error al procesar la respuesta de {operacion}.", ex, respuesta: soapXml);
         }
     }
 

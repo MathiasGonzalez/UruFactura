@@ -27,7 +27,7 @@ public sealed record Cfe(TipoCfe Tipo)
 
     /// <summary>
     /// Período facturado (<c>PeriodoDesde</c> y <c>PeriodoHasta</c>, opcionales), por ejemplo en un servicio
-    /// mensual. En e-Tickets, e-Facturas, exportación y e-Boletas de entrada.
+    /// mensual. En e-Tickets, e-Facturas, e-Facturas de exportación y e-Boletas de entrada; desde el 01/01/2000.
     /// </summary>
     public DateOnly? PeriodoDesde { get; init; }
 
@@ -516,7 +516,8 @@ public sealed record Cfe(TipoCfe Tipo)
                 [IndicadorFacturacion.TasaMinima, IndicadorFacturacion.TasaBasica, IndicadorFacturacion.OtraTasa,
                  IndicadorFacturacion.ImpuestoPercibido, IndicadorFacturacion.IvaEnSuspenso],
                 "El CAE exonerado no admite líneas gravadas, con impuesto percibido ni con IVA en suspenso.");
-        else if (cae.EsIvaMinimoOMonotributo)
+
+        if (cae.EsIvaMinimoOMonotributo)
         {
             ValidarIndicadores(v, IndicadoresConIva,
                 "Con un CAE de IVA mínimo o Monotributo las líneas van con el indicador IvaMinimoMonotributo (16).");
@@ -558,7 +559,7 @@ public sealed record Cfe(TipoCfe Tipo)
             else if (venc < fecha)
                 v.Error(nameof(FechaVencimiento), "No puede ser anterior a la fecha de emisión.");
             else if (venc > Validacion.FechaMaxima)
-                v.Error(nameof(FechaVencimiento), "Debe ser hasta el 31/12/2050.");
+                v.Error(nameof(FechaVencimiento), $"Debe ser hasta el {Validacion.Dia(Validacion.FechaMaxima)}.");
         }
 
         if (PeriodoDesde is not null || PeriodoHasta is not null)
@@ -566,13 +567,13 @@ public sealed record Cfe(TipoCfe Tipo)
             if (familia is FamiliaCfe.Remito or FamiliaCfe.RemitoExportacion or FamiliaCfe.Resguardo)
                 v.Error(nameof(PeriodoDesde), "El período facturado no corresponde a remitos ni resguardos.");
             if (PeriodoDesde is { } desde)
-                v.Fecha(nameof(PeriodoDesde), desde);
+                v.Fecha(nameof(PeriodoDesde), desde, Validacion.FechaPeriodoMinima);
             if (PeriodoHasta is { } hasta)
             {
                 if (PeriodoDesde is { } inicio && hasta < inicio)
                     v.Error(nameof(PeriodoHasta), "No puede ser anterior a PeriodoDesde.");
                 else
-                    v.Fecha(nameof(PeriodoHasta), hasta);
+                    v.Fecha(nameof(PeriodoHasta), hasta, Validacion.FechaPeriodoMinima);
             }
         }
 
@@ -732,7 +733,7 @@ public sealed record Cfe(TipoCfe Tipo)
                 if (linea.RecargoPorcentaje is < 0 or > 100)
                     v.Error($"{c}.RecargoPorcentaje", "Debe estar entre 0 y 100.");
                 if (gratuita && conDescuentoORecargo)
-                    v.Error($"{c}.PrecioUnitario", "Las entregas gratuitas van con precio cero, sin descuentos ni recargos (el monto del ítem es cero).");
+                    v.Error(c, "Las entregas gratuitas van con precio cero, sin descuentos ni recargos (el monto del ítem es cero).");
                 else if (cantidad < 0 && conDescuentoORecargo)
                     v.Error($"{c}.Cantidad", "Una cantidad negativa elimina un ítem del propio comprobante: va sin descuentos ni recargos.");
                 ValidarDistribucion(v, $"{c}.Subdescuentos", linea.Subdescuentos, linea.DescuentoEfectivo, "descuento");
@@ -907,8 +908,8 @@ public sealed record Cfe(TipoCfe Tipo)
                 v.Error($"{c}.TipoCfe", "No es un tipo de CFE soportado.");
             if (!Validacion.EsSerie(r.Serie))
                 v.Error($"{c}.Serie", "Debe ser una letra, dos letras o un dígito 1-9 y una letra (ej: \"A\").");
-            if (r.NroCfe is not (>= 1 and <= 9_999_999))
-                v.Error($"{c}.NroCfe", "Debe estar entre 1 y 9999999.");
+            if (r.NroCfe is not (>= 1 and <= Validacion.NumeroCfeMaximo))
+                v.Error($"{c}.NroCfe", $"Debe estar entre 1 y {Validacion.NumeroCfeMaximo}.");
             else if (r.TipoCfe is { } t && r.Serie is { } serie && !referenciados.Add((t, serie, r.NroCfe.Value)))
                 v.Error(c, "Ya hay otra referencia al mismo comprobante (tipo, serie y número).");
             if (r.FechaCfe is { } fechaCfe)
@@ -928,16 +929,16 @@ public sealed record Cfe(TipoCfe Tipo)
                 continue;
             }
 
-            // Desde el formato CFE v25 las notas informan monto y moneda del CFE referenciado (F-C8 y F-C9), y el
-            // tipo de cambio si la moneda no es el peso (F-C10).
+            // Las notas informan monto y moneda del CFE referenciado (F-C8 y F-C9), y el tipo de cambio si la
+            // moneda no es el peso (F-C10).
             if (r.MontoCfeRef is { } monto)
                 v.Monto($"{c}.MontoCfeRef", monto);
             else if (nota)
-                v.Error($"{c}.MontoCfeRef", "Es obligatorio en las notas de crédito y débito (formato CFE v25).");
+                v.Error($"{c}.MontoCfeRef", "Es obligatorio en las notas de crédito y débito.");
             if (r.MonedaCfeRef is { } moneda && !moneda.EsValida)
                 v.Error($"{c}.MonedaCfeRef", "No es una moneda de la tabla de la DGI.");
             else if (r.MonedaCfeRef is null && nota)
-                v.Error($"{c}.MonedaCfeRef", "Es obligatoria en las notas de crédito y débito (formato CFE v25).");
+                v.Error($"{c}.MonedaCfeRef", "Es obligatoria en las notas de crédito y débito.");
             if (r.TipoCambioCfeRef is { } tipoCambio)
                 v.TipoCambio($"{c}.TipoCambioCfeRef", tipoCambio);
             else if (r.MonedaCfeRef is { } m && m != Moneda.PesoUruguayo)
@@ -1088,6 +1089,8 @@ public sealed record Cfe(TipoCfe Tipo)
             var c = $"{nameof(DescuentosRecargos)}[{i}]";
             if (d.Monto < 0)
                 v.Error($"{c}.Monto", "No puede ser negativo.");
+            else if (d.Monto > 0 && CfeFormat.Redondear(d.Monto) == 0)
+                v.Error($"{c}.Monto", "Debe ser al menos 0,01.");
             else if (d.Monto > 0)
                 v.Monto($"{c}.Monto", d.Monto);
             else if (d.Porcentaje is null)
@@ -1153,7 +1156,7 @@ public sealed record Cfe(TipoCfe Tipo)
             return;
         }
 
-        // Un porcentaje sobre una base chica puede no llegar a 0,01.
+        // Un porcentaje sobre una base chica puede no llegar a 0,01 (un monto que no llega ya es un error de Monto).
         for (int i = 0; i < DescuentosRecargos.Count; i++)
         {
             if (MontoInformado(DescuentosRecargos[i]) <= 0)

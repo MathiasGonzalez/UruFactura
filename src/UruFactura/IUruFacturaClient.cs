@@ -33,8 +33,12 @@ public interface IUruFacturaClient : IDisposable
 
     /// <summary>
     /// Devuelve los errores que impedirían emitir el CFE, con la propiedad afectada de cada uno (vacía
-    /// si es válido). No reserva números.
+    /// si es válido). No reserva números ni aplica las reglas del CAE especial, que dependen del CAE con que
+    /// se numera (las controla <see cref="EmitirAsync"/>).
     /// </summary>
+    /// <exception cref="UruFacturaException">
+    /// Si en Producción falta en <see cref="UruFacturaConfig.UnidadIndexada"/> la UI del año anterior a la fecha del CFE.
+    /// </exception>
     IReadOnlyList<ErrorValidacion> Validar(Cfe cfe);
 
     /// <summary>
@@ -42,11 +46,16 @@ public interface IUruFacturaClient : IDisposable
     /// lo registra en el almacenamiento (del que sale el reporte diario). No lo envía a la DGI.
     /// El número y el registro van juntos: si la emisión falla o se cancela, no se consume ningún número.
     /// </summary>
-    /// <exception cref="CfeValidationException">Si el CFE no es válido.</exception>
+    /// <exception cref="CfeValidationException">Si el CFE no es válido (incluidas las reglas del CAE especial).</exception>
     /// <exception cref="CaeException">Si no hay un CAE vigente con números disponibles para el tipo.</exception>
     /// <exception cref="CfeDuplicadoException">
-    /// Si ya se emitió un CFE del mismo tipo con el mismo <see cref="Cfe.NroInterno"/> que la DGI no rechazó
-    /// (por ejemplo, al reintentar una emisión que sí se completó).
+    /// Si ya se emitió un CFE del mismo tipo con el mismo <see cref="Cfe.NroInterno"/> que no quedó anulado por un
+    /// rechazo de la DGI (por ejemplo, al reintentar una emisión que sí se completó). El control no es atómico: dos
+    /// emisiones simultáneas con el mismo número interno pueden pasarlo las dos.
+    /// </exception>
+    /// <exception cref="UruFacturaException">
+    /// Si en Producción falta la UI del año anterior a la fecha del CFE, o si no se pudo numerar por contención con
+    /// otras emisiones.
     /// </exception>
     Task<CfeEmitido> EmitirAsync(Cfe cfe, CancellationToken cancellationToken = default);
 
@@ -54,10 +63,15 @@ public interface IUruFacturaClient : IDisposable
 
     /// <summary>Envía el CFE a la DGI en un sobre. El acuse indica si la DGI recibió el sobre, no si aceptó el CFE.</summary>
     /// <exception cref="InvalidOperationException">Si el CFE ya fue recibido por la DGI o tiene resultado (no se reenvía).</exception>
+    /// <exception cref="DgiCommunicationException">Si falla la comunicación (red, timeout, SOAP Fault, HTTP sin acuse).</exception>
     Task<AcuseSobre> EnviarAsync(CfeEmitido cfe, CancellationToken cancellationToken = default);
 
     /// <summary>Envía de 1 a 250 CFE en un único sobre.</summary>
     /// <exception cref="InvalidOperationException">Si alguno ya fue recibido por la DGI o tiene resultado (no se reenvía).</exception>
+    /// <exception cref="UruFacturaException">
+    /// Si no son de 1 a 250, hay uno repetido, el sobre supera los 2 MB o no están firmados con el mismo certificado.
+    /// </exception>
+    /// <exception cref="DgiCommunicationException">Si falla la comunicación (red, timeout, SOAP Fault, HTTP sin acuse).</exception>
     Task<AcuseSobre> EnviarAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -65,12 +79,17 @@ public interface IUruFacturaClient : IDisposable
     /// de sus comprobantes. Si la DGI todavía no lo procesó, <see cref="EstadoEnvio.Procesado"/> es <c>false</c>
     /// (ver <see cref="AcuseSobre.ConsultarDesde"/>).
     /// </summary>
+    /// <exception cref="InvalidOperationException">Si la DGI no recibió el sobre.</exception>
+    /// <exception cref="DgiCommunicationException">Si falla la comunicación.</exception>
     Task<EstadoEnvio> ConsultarEnvioAsync(AcuseSobre acuse, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Consulta el estado de un CFE (servicio <c>ws_consultas</c>) y actualiza su <see cref="CfeEmitido.EstadoDgi"/>.
-    /// Es la forma de saber si la DGI recibió un CFE cuyo envío terminó en error de comunicación.
+    /// Es la forma de saber si la DGI recibió un CFE cuyo envío terminó en error de comunicación: si informa un
+    /// estado, el CFE cuenta como enviado (<see cref="CfeEmitido.Enviado"/>). La consulta no trae motivos: si el
+    /// estado no cambia, se conservan los del último resultado.
     /// </summary>
+    /// <exception cref="DgiCommunicationException">Si falla la comunicación.</exception>
     Task<EstadoComprobante> ConsultarCfeAsync(CfeEmitido cfe, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -83,7 +102,11 @@ public interface IUruFacturaClient : IDisposable
     /// completo con la secuencia anterior + 1.
     /// </param>
     /// <param name="cancellationToken">Token de cancelación.</param>
-    /// <exception cref="UruFacturaException">Si la fecha es futura o el almacenamiento no tiene completos los CFE de esa fecha.</exception>
+    /// <exception cref="UruFacturaException">
+    /// Si la fecha es futura, <paramref name="secEnvio"/> no está entre 1 y 99 o el almacenamiento no tiene completos
+    /// los CFE de esa fecha.
+    /// </exception>
+    /// <exception cref="DgiCommunicationException">Si falla la comunicación.</exception>
     Task<AcuseReporte> EnviarReporteDiarioAsync(DateOnly fecha, int secEnvio = 1, CancellationToken cancellationToken = default);
 
     // --- Intercambio con otros emisores electrónicos ---
@@ -98,7 +121,8 @@ public interface IUruFacturaClient : IDisposable
     /// <summary>
     /// Arma el sobre para un receptor electrónico (<c>EnvioCFE_entreEmpresas</c>) con los CFE firmados y su
     /// adenda. Los CFE deben ser de un mismo receptor identificado con su RUT, no de contingencia (el CFC no se
-    /// envía al receptor) y, salvo los e-Tickets, haberse enviado antes a la DGI.
+    /// envía al receptor) ni anulados por un rechazo de la DGI y, salvo los e-Tickets, haberse enviado antes a la
+    /// DGI. La e-Boleta de entrada solo se envía en la compra de moneda extranjera.
     /// </summary>
     /// <exception cref="UruFacturaException">Si los CFE no se pueden enviar juntos a un receptor.</exception>
     /// <exception cref="InvalidOperationException">Si alguno todavía no se envió a la DGI.</exception>
@@ -124,11 +148,12 @@ public interface IUruFacturaClient : IDisposable
     /// quedan anulados (<see cref="CfeEmitido.AnuladoPorRechazo"/>).
     /// </summary>
     /// <exception cref="InvalidOperationException">Si alguno no está anulado por un rechazo de la DGI.</exception>
+    /// <exception cref="UruFacturaException">Si no son de 1 a 250 o no son de un mismo receptor.</exception>
     Task<NotificacionAnulacion> GenerarNotificacionAnulacionAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Recibe un sobre de un proveedor (<c>EnvioCFE_entreEmpresas</c>): lo controla (carátula, RUT, certificado,
-    /// cantidad, tamaño) y controla cada CFE (firma, formato, CAE), y devuelve sus CFE con el acuse de recibo
+    /// Recibe un sobre de un proveedor (<c>EnvioCFE_entreEmpresas</c>): lo controla (carátula, RUT, que el
+    /// certificado se pueda leer y esté vigente, cantidad, tamaño) y controla cada CFE (firma, formato, CAE), y devuelve sus CFE con el acuse de recibo
     /// firmado (<c>ACKSobre</c>) para devolverle. Los sobres repetidos (mismo RUT emisor y número) los detecta
     /// la aplicación, que es la que los conserva.
     /// </summary>

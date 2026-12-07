@@ -43,6 +43,9 @@ public interface IUruFacturaStore
     /// <c>false</c>, sin registrar nada, si el CAE ya no tiene <paramref name="ultimoNroUsadoLeido"/>
     /// (otra emisión usó el número antes) o ya no existe: hay que volver a numerar.
     /// </returns>
+    /// <exception cref="UruFacturaException">
+    /// Si el CFE ya está registrado sin que otra emisión haya avanzado el CAE (rangos de CAE superpuestos).
+    /// </exception>
     ValueTask<bool> RegistrarEmisionAsync(CfeEmitido emitido, long ultimoNroUsadoLeido, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -59,7 +62,10 @@ public interface IUruFacturaStore
     /// </summary>
     ValueTask GuardarCfesAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken cancellationToken = default);
 
-    /// <summary>Devuelve los CFE emitidos con el número interno indicado (<see cref="Cfe.NroInterno"/>).</summary>
+    /// <summary>
+    /// Devuelve los CFE emitidos con el número interno indicado (<see cref="Cfe.NroInterno"/>), ordenados por fecha de
+    /// firma y luego por tipo, serie y número.
+    /// </summary>
     ValueTask<IReadOnlyList<CfeEmitido>> BuscarCfesAsync(string nroInterno, CancellationToken cancellationToken = default);
 
     /// <summary>

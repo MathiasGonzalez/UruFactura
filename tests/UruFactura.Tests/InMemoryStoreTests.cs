@@ -86,6 +86,18 @@ public class InMemoryStoreTests
         Assert.False(await Store().RegistrarEmisionAsync(Emitido(1), 0));
 
     [Fact]
+    public async Task RegistrarEmision_NumeroYaRegistrado_LanzaUruFacturaException()
+    {
+        var store = Store();
+        await store.GuardarCaeAsync(TestData.Cae());
+        await store.GuardarCfesAsync([Emitido(1)]); // el número ya está registrado (p. ej. por otro CAE superpuesto)
+
+        await Assert.ThrowsAsync<UruFacturaException>(async () => await store.RegistrarEmisionAsync(Emitido(1), 0));
+
+        Assert.Equal(0, (await store.ListarCaesAsync()).Single().UltimoNroUsado);
+    }
+
+    [Fact]
     public async Task RegistrarEmision_EnParalelo_SoloUnoPorNumero()
     {
         var store = Store();

@@ -131,8 +131,11 @@ public sealed class CfeEmitido
     /// <summary>Indica si la DGI aceptó el comprobante (<c>AE</c>).</summary>
     public bool AceptadoPorDgi => EstadoDgi == EstadoCfe.Aceptado;
 
-    /// <summary>Indica si ya se envió en un sobre recibido por la DGI.</summary>
-    public bool Enviado => !string.IsNullOrEmpty(IdReceptorDgi);
+    /// <summary>
+    /// Indica si la DGI lo recibió: se envió en un sobre que la DGI recibió o la DGI informó su estado (por ejemplo,
+    /// al consultarlo tras un envío que terminó en error de comunicación).
+    /// </summary>
+    public bool Enviado => !string.IsNullOrEmpty(IdReceptorDgi) || EstadoDgi is not null;
 
     /// <summary>
     /// Indica si la DGI lo rechazó y por lo tanto su número quedó anulado: así lo informa el reporte diario y
@@ -170,11 +173,16 @@ public sealed class CfeEmitido
             _mensajeDgi = acuse.Mensaje;
     }
 
-    /// <summary>Registra el estado informado por la DGI.</summary>
+    /// <summary>
+    /// Registra el estado informado por la DGI. La consulta de un CFE no trae motivos: si el estado no cambió, se
+    /// conservan los del último resultado (de ellos depende cómo lo informa el reporte diario).
+    /// </summary>
     internal void RegistrarEstado(EstadoComprobante estado)
     {
+        _mensajeDgi = estado.Motivos.Count > 0 ? string.Join("; ", estado.Motivos)
+            : estado.Estado == _estadoDgi ? _mensajeDgi
+            : null;
         _estadoDgi = estado.Estado;
-        _mensajeDgi = estado.Motivos.Count > 0 ? string.Join("; ", estado.Motivos) : null;
     }
 
     /// <inheritdoc />

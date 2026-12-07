@@ -102,7 +102,7 @@ public sealed class EntityFrameworkTests : IDisposable
         await store.GuardarCaeAsync(NuevoCae());
         await store.GuardarCfesAsync([Emitido(1)]); // el número ya está registrado (p. ej. por otro CAE superpuesto)
 
-        await Assert.ThrowsAsync<DbUpdateException>(async () => await store.RegistrarEmisionAsync(Emitido(1), 0));
+        await Assert.ThrowsAsync<UruFacturaException>(async () => await store.RegistrarEmisionAsync(Emitido(1), 0));
 
         Assert.Equal(0, (await store.ListarCaesAsync()).Single().UltimoNroUsado);
     }

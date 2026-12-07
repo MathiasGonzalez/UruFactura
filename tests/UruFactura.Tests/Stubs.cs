@@ -17,6 +17,9 @@ internal sealed class DgiStub : IDgiClient
     /// <summary>Estado de cada comprobante en la consulta del envío (por número); los no indicados son aceptados.</summary>
     public ConcurrentDictionary<long, EstadoCfe> EstadoPorNumero { get; } = [];
 
+    /// <summary>Motivos de cada comprobante no aceptado en la consulta del envío (por número); por defecto, E01.</summary>
+    public ConcurrentDictionary<long, IReadOnlyList<string>> MotivosPorNumero { get; } = [];
+
     /// <summary>Si es <c>true</c>, la consulta del envío responde que el sobre aún no se procesó.</summary>
     public bool SinProcesar { get; set; }
 
@@ -67,7 +70,7 @@ internal sealed class DgiStub : IDgiClient
                 Serie = SoloOrdinal ? null : c.Serie,
                 Numero = SoloOrdinal ? null : c.Numero,
                 Estado = estado,
-                Motivos = estado == EstadoCfe.Aceptado ? [] : ["E01 Fuera de rango"],
+                Motivos = estado == EstadoCfe.Aceptado ? [] : MotivosPorNumero.GetValueOrDefault(c.Numero, ["E01 Fuera de rango"]),
             };
         }).ToList();
         if (SoloOrdinal)
