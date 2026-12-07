@@ -260,11 +260,11 @@ var exportacion = new Cfe(TipoCfe.EFacturaExportacion)
     Detalle = [new LineaDetalle { NombreItem = "Carne", Ncm = "0201.30.00", Cantidad = 1, PrecioUnitario = 8000m }],
 };
 
-// e-Remito: identifica al receptor (con cualquier documento). TrasladoPorVenta se informa como TipoTraslado 1;
-// el resto como 2 = traslado interno. Bienes de terceros: Propietario.
+// e-Remito: identifica al receptor (con cualquier documento). IndTraslado: Venta (1) o TrasladoInterno (2).
+// Bienes de terceros: Propietario.
 var remito = new Cfe(TipoCfe.ERemito)
 {
-    IndTraslado = IndTraslado.TrasladoPropio,
+    IndTraslado = IndTraslado.TrasladoInterno,
     Receptor = new Receptor { Documento = "214844360018", RazonSocial = "Depósito S.A.", Direccion = "Ruta 1 km 20", Ciudad = "Ciudad del Plata" },
     Detalle = [new LineaDetalle { NombreItem = "Cajas", Cantidad = 50 }],
 };

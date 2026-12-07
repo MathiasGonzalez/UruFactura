@@ -112,7 +112,7 @@ internal static class CfeXml
         {
             case FamiliaCfe.Remito:
             case FamiliaCfe.RemitoExportacion:
-                El(w, "TipoTraslado", TipoTraslado(cfe));
+                El(w, "TipoTraslado", Int(cfe.IndTraslado!.Value));
                 if (cfe.Propietario is { } propietario)
                     EscribirPropietario(w, propietario);
                 if (familia == FamiliaCfe.RemitoExportacion)
@@ -196,10 +196,6 @@ internal static class CfeXml
             _ => null,
         };
     }
-
-    /// <summary><c>TipoTraslado</c> del e-Remito: 1 = Venta, 2 = Traslados internos.</summary>
-    private static string TipoTraslado(Cfe cfe) =>
-        cfe.IndTraslado == IndTraslado.TrasladoPorVenta ? "1" : "2";
 
     /// <summary>Mercadería de terceros (A-C6.1 a A-C6.6): el indicador y el documento y nombre del propietario.</summary>
     private static void EscribirPropietario(XmlWriter w, Propietario p)

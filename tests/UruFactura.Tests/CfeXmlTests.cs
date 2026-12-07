@@ -243,10 +243,9 @@ public class CfeXmlTests
     }
 
     [Theory]
-    [InlineData(IndTraslado.TrasladoPorVenta, "1")]
-    [InlineData(IndTraslado.TrasladoPropio, "2")]
-    [InlineData(IndTraslado.Devolucion, "2")]
-    public void ERemito_TipoTrasladoVentaOInterno(IndTraslado ind, string esperado)
+    [InlineData(IndTraslado.Venta, "1")]
+    [InlineData(IndTraslado.TrasladoInterno, "2")]
+    public void ERemito_TipoTrasladoEsElCodigoDgi(IndTraslado ind, string esperado)
     {
         var doc = XmlDe(TestData.CfeValido(TipoCfe.ERemito) with { IndTraslado = ind });
 

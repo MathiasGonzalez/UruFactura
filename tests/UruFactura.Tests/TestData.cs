@@ -90,7 +90,7 @@ internal static class TestData
             };
 
         if (tipo.EsRemito())
-            cfe = cfe with { IndTraslado = IndTraslado.TrasladoPorVenta };
+            cfe = cfe with { IndTraslado = IndTraslado.Venta };
 
         if (familia == FamiliaCfe.Resguardo)
             cfe = cfe with

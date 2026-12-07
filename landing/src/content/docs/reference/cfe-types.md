@@ -97,18 +97,13 @@ var nc = new Cfe(TipoCfe.NotaCreditoETicket)
 ```
 
 ### e-Remito (181) y e-Remito de Exportación (124)
-Para **documentar el traslado de mercadería**, sin precios. `IndTraslado` es **obligatorio**. La DGI solo distingue
-dos valores (`TipoTraslado`): **1 = venta** y **2 = traslados internos**; el SDK informa `1` para `TrasladoPorVenta`
-y `2` para todos los demás.
+Para **documentar el traslado de mercadería**, sin precios. `IndTraslado` es **obligatorio** y su valor es el
+`TipoTraslado` de la DGI:
 
-| Valor | Descripción |
-|-------|-------------|
-| `IndTraslado.TrasladoPropio` | Traslado entre depósitos propios |
-| `IndTraslado.TrasladoEnComision` | Traslado en comisión |
-| `IndTraslado.Devolucion` | Devolución al proveedor |
-| `IndTraslado.TrasladoPorVenta` | Traslado por venta |
-| `IndTraslado.TrasladoEnConsignacion` | Traslado en consignación |
-| `IndTraslado.TrasladoPorExposicion` | Traslado por exposición / feria |
+| Valor | Código | Descripción |
+|-------|--------|-------------|
+| `IndTraslado.Venta` | 1 | Traslado por venta |
+| `IndTraslado.TrasladoInterno` | 2 | Traslado interno: entre depósitos propios, en comisión, en consignación, por devolución o para una exposición |
 
 El receptor se identifica siempre, con cualquier documento. Si la mercadería es de otro, `Propietario` (leyenda
 "Bienes de Terceros"):
@@ -116,7 +111,7 @@ El receptor se identifica siempre, con cualquier documento. Si la mercadería es
 ```csharp
 var remito = new Cfe(TipoCfe.ERemito)
 {
-    IndTraslado = IndTraslado.TrasladoPropio,
+    IndTraslado = IndTraslado.TrasladoInterno,
     Receptor = new Receptor { Documento = "214844360018", RazonSocial = "Depósito S.A.", Direccion = "Ruta 1 km 20", Ciudad = "Ciudad del Plata" },
     Propietario = new Propietario { Documento = "211234560019", Nombre = "Dueño S.A." },
     Detalle = [new LineaDetalle { NombreItem = "Cajas", Cantidad = 50 }],
