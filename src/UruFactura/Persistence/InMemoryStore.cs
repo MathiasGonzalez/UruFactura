@@ -146,7 +146,7 @@ public sealed class InMemoryStore : IUruFacturaStore
         ArgumentNullException.ThrowIfNull(nroInterno);
         lock (_lock)
             return ValueTask.FromResult<IReadOnlyList<CfeEmitido>>(
-                [.. _cfes.Values.Where(c => c.Documento.NroInterno == nroInterno).OrderBy(c => c.FechaFirma)]);
+                [.. _cfes.Values.Where(c => c.Documento.NroInterno == nroInterno).OrderBy(c => c.FechaFirma).ThenBy(c => c.Tipo).ThenBy(c => c.Serie).ThenBy(c => c.Numero)]);
     }
 
     /// <inheritdoc />

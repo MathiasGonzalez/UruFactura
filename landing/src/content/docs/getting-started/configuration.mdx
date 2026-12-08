@@ -31,6 +31,8 @@ using var client = new UruFacturaClient(config);
 | `Correo` / `InfoAdicional` | `string?` | — | Correo (hasta 80) e información adicional (hasta 150) |
 | `FechaIncorporacion` | `string?` | — | Leyenda "Fecha emisor" del pie impreso (fecha o `Res. N/año`) |
 | `UrlVerificacion` | `string?` | — | Sitio de verificación impreso en los e-Tickets (por defecto el de la DGI) |
+| `IvaAlDia` | `bool` | — | Constancia de IVA al día (default `true`). Con `false`, los CFE lo informan (`IVAalDia`) y el PDF no imprime la constancia |
+| `NormaExoneracion` | `string?` | — | Norma que se imprime junto a "Contribuyente Exonerado" con un CAE exonerado (hasta 100) |
 
 Un `Cfe` puede usar otro emisor (por ejemplo, otra sucursal) con `Emisor = config.Emisor with { CodigoSucursal = 3 }`; el RUT tiene que ser el mismo.
 
@@ -56,9 +58,9 @@ Se requiere uno de los dos. Un archivo inexistente, una contraseña incorrecta o
 | `UrlEnvio` | `string?` | servicio de prueba | URL de `ws_efactura` (sobres, reporte diario, estado del envío). **Obligatoria en Producción** |
 | `UrlConsultas` | `string?` | servicio de prueba | URL de `ws_consultas` (estado de un CFE). **Obligatoria en Producción** |
 | `AlgoritmoFirma` | `AlgoritmoFirma` | `Sha256` | Firma del CFE y de WS-Security (`Sha1` si la DGI rechaza SHA-256) |
-| `Timeout` | `TimeSpan` | 30 s | Timeout de las llamadas a la DGI |
-| `OmitirValidacionSsl` | `bool` | `false` | Deshabilita la validación TLS del servidor. Solo en Homologación con una CA no reconocida: en Producción la configuración no es válida |
-| `UnidadIndexada` | `IReadOnlyDictionary<int, decimal>` | vacío | UI al 31/12 de cada año (`{ [2025] = 6.3m }`; se agrega una por año). La del año anterior a cada comprobante fija el tope de 5.000 UI de los e-Tickets: por encima hay que identificar al receptor y enviarlos a la DGI, y el reporte diario informa cuántos lo superaron. **Obligatoria en Producción** (si falta el año, la emisión falla) |
+| `Timeout` | `TimeSpan` | 30 s | Timeout de las llamadas a la DGI (con un `HttpClient` propio se usa el de ese cliente) |
+| `OmitirValidacionSsl` | `bool` | `false` | Deshabilita la validación TLS del servidor. Solo en Homologación con una CA no reconocida: en Producción la configuración no es válida. No aplica a un `HttpClient` propio |
+| `UnidadIndexada` | `IReadOnlyDictionary<int, decimal>` | vacío | UI al 31/12 de cada año (`{ [2025] = 6.3m }`; se agrega una por año). La del año anterior a cada comprobante fija el tope de 5.000 UI de los e-Tickets: por encima hay que identificar al receptor y enviarlos a la DGI, y el reporte diario informa cuántos lo superaron. **Obligatoria en Producción** (si falta el año, fallan la emisión de e-Tickets y de compra de moneda extranjera, y el reporte diario). Años de 2010 a 2049 |
 
 | Ambiente | Servicios |
 |----------|-----------|
@@ -91,6 +93,7 @@ var config = new UruFacturaConfig
     // Obligatorias en Producción; en Homologación, si quedan vacías, se usan los servicios de prueba.
     UrlEnvio     = Environment.GetEnvironmentVariable("DGI_URL_ENVIO"),
     UrlConsultas = Environment.GetEnvironmentVariable("DGI_URL_CONSULTAS"),
+    UnidadIndexada = new Dictionary<int, decimal> { [2025] = 6.3m },   // obligatoria en Producción
 };
 ```
 

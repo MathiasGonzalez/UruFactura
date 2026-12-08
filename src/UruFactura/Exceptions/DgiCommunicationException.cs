@@ -5,7 +5,7 @@ namespace UruFactura;
 /// firma WS-Security inválida) o respuesta HTTP sin un acuse interpretable. Los rechazos de la DGI
 /// (sobre <c>BS</c>, reporte <c>BR</c>, comprobante <c>BE</c>) no son excepciones: vienen en el acuse.
 /// </summary>
-public class DgiCommunicationException : UruFacturaException
+public sealed class DgiCommunicationException : UruFacturaException
 {
     /// <summary><c>SOAP_FAULT</c>, el código HTTP (p. ej. <c>502</c>) o <c>null</c> si no hubo respuesta.</summary>
     public string? CodigoRespuesta { get; }
@@ -20,6 +20,11 @@ public class DgiCommunicationException : UruFacturaException
         Respuesta = respuesta;
     }
 
-    public DgiCommunicationException(string message, Exception innerException)
-        : base(message, innerException) { }
+    public DgiCommunicationException(
+        string message, Exception innerException, string? codigoRespuesta = null, string? respuesta = null)
+        : base(message, innerException)
+    {
+        CodigoRespuesta = codigoRespuesta;
+        Respuesta = respuesta;
+    }
 }

@@ -37,13 +37,15 @@ public sealed record LineaDetalle
     public decimal PrecioUnitario { get; init; }
 
     /// <summary>
-    /// Indicador de facturación (<c>IndFact</c>): exento, tasa de IVA o concepto no facturable. En los tipos
-    /// de exportación las líneas son <see cref="IndicadorFacturacion.ExportacionYAsimiladas"/> salvo que se
-    /// indique <see cref="IndicadorFacturacion.EntregaGratuita"/>, <see cref="IndicadorFacturacion.NoFacturable"/>
-    /// o <see cref="IndicadorFacturacion.NoFacturableNegativo"/>. Los e-Remitos y e-Resguardos solo lo informan en
+    /// Indicador de facturación (<c>IndFact</c>): exento, tasa de IVA o concepto no facturable.
+    /// En la e-Factura de exportación las líneas se informan como
+    /// <see cref="IndicadorFacturacion.ExportacionYAsimiladas"/> salvo que se indique
+    /// <see cref="IndicadorFacturacion.EntregaGratuita"/>, <see cref="IndicadorFacturacion.NoFacturable"/> o
+    /// <see cref="IndicadorFacturacion.NoFacturableNegativo"/>. Los e-Remitos y e-Resguardos solo lo informan en
     /// los ítems a rebajar (<see cref="IndicadorFacturacion.RebajaRemito"/>) o anular
     /// (<see cref="IndicadorFacturacion.AnulacionResguardo"/>), y el e-Remito de exportación también en los de valor
-    /// cero (<see cref="IndicadorFacturacion.EntregaGratuita"/>). La e-Boleta de entrada usa los suyos (12 a 17).
+    /// cero (<see cref="IndicadorFacturacion.EntregaGratuita"/>). La e-Boleta de entrada admite 5, 6, 7 y 12, además de
+    /// los suyos (13 a 15 y 17).
     /// </summary>
     public IndicadorFacturacion IndFact { get; init; } = IndicadorFacturacion.TasaBasica;
 

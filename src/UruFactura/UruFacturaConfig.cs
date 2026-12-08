@@ -51,8 +51,8 @@ public sealed record UruFacturaConfig
     /// 31/12 de ese año (por ejemplo, <c>[2025] = 6.4m</c> para los comprobantes de 2026). Fija el tope de 5.000 UI
     /// de los e-Tickets, que se toma de la UI al cierre del año anterior a la fecha de cada comprobante: por encima
     /// hay que identificar al receptor y enviarlos a la DGI uno a uno, y el reporte diario informa cuántos lo
-    /// superaron (<c>CantDocsMay_topeUI</c>). Obligatorio en Producción, donde falta el año que se necesita es un
-    /// error al emitir.
+    /// superaron (<c>CantDocsMay_topeUI</c>). Obligatorio en Producción: si falta el año que se necesita, fallan la
+    /// emisión de los e-Tickets y de la compra de moneda extranjera, y el reporte diario. Años de 2010 a 2049.
     /// </summary>
     public IReadOnlyDictionary<int, decimal> UnidadIndexada { get; init; } = new Dictionary<int, decimal>();
 
@@ -91,10 +91,12 @@ public sealed record UruFacturaConfig
             errores.Add("UnidadIndexada no puede ser null (puede estar vacía en Homologación).");
         else
         {
+            // La UI al cierre de un año fija el tope de los comprobantes del año siguiente.
+            var (primerAnio, ultimoAnio) = (Validacion.FechaMinima.Year - 1, Validacion.FechaMaxima.Year - 1);
             foreach (var (anio, ui) in UnidadIndexada)
             {
-                if (anio is < 2011 or > 2050)
-                    errores.Add($"UnidadIndexada: el año {anio} está fuera del rango de los CFE (2011-2050).");
+                if (anio < primerAnio || anio > ultimoAnio)
+                    errores.Add($"UnidadIndexada: el año {anio} está fuera de rango ({primerAnio}-{ultimoAnio}): la UI al cierre de un año fija el tope de los CFE del año siguiente.");
                 if (ui <= 0)
                     errores.Add($"UnidadIndexada: el valor del {anio} debe ser mayor a cero.");
             }

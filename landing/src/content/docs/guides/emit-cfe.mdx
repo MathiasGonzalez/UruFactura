@@ -56,7 +56,7 @@ var efactura = await client.EmitirAsync(new Cfe(TipoCfe.EFactura)
 
 ## Notas de Crédito y Débito
 
-Deben referenciar el CFE original, con su monto y moneda (obligatorios desde el formato CFE v25.01):
+Deben referenciar el CFE original, con su monto y moneda (obligatorios en las notas):
 
 ```csharp
 var notaCredito = await client.EmitirAsync(new Cfe(TipoCfe.NotaCreditoETicket)

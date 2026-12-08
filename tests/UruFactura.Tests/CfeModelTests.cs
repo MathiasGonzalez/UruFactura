@@ -487,6 +487,32 @@ public class CfeModelTests
         }));
 
     [Fact]
+    public void Validar_DescuentoGlobalConMontoQueNoLlegaA1Centesimo_TieneErrorEnElMonto() =>
+        Assert.Equal(["DescuentosRecargos[0].Monto"], TestData.Campos(TestData.CfeValido() with
+        {
+            DescuentosRecargos = [new DescuentoRecargoGlobal { Glosa = "x", Monto = 0.004m }],
+        }));
+
+    [Fact]
+    public void Validar_EntregaGratuitaConDescuento_TieneErrorEnLaLinea() =>
+        Assert.Contains("Detalle[0]", TestData.Campos(TestData.CfeValido() with
+        {
+            Detalle = [TestData.Linea(1, 0m, IndicadorFacturacion.EntregaGratuita) with { DescuentoPorcentaje = 10m }],
+        }));
+
+    [Theory]
+    [InlineData(2000, 1, 1, true)]
+    [InlineData(2005, 1, 1, true)]
+    [InlineData(1999, 12, 31, false)]
+    public void Validar_PeriodoFacturado_AdmiteFechasDesde2000(int anio, int mes, int dia, bool valido)
+    {
+        var desde = new DateOnly(anio, mes, dia);
+        var campos = TestData.Campos(TestData.CfeValido() with { PeriodoDesde = desde, PeriodoHasta = desde });
+
+        Assert.Equal(valido, !campos.Contains("PeriodoDesde") && !campos.Contains("PeriodoHasta"));
+    }
+
+    [Fact]
     public void Validar_MandanteQueEsElPropioEmisor_TieneError() =>
         Assert.Contains("Mandante.Documento", TestData.Campos(TestData.CfeValido(TipoCfe.ETicketCuentaAjena) with
         {
@@ -505,6 +531,17 @@ public class CfeModelTests
 
         Assert.Equal(["Detalle[0].IndFact"], TestData.CfeValido().ValidarConCae(cae).Select(e => e.Campo));
         Assert.Empty((TestData.CfeValido() with { Detalle = [TestData.Linea(iva: IndicadorFacturacion.Exento)] }).ValidarConCae(cae));
+    }
+
+    [Fact]
+    public void ValidarConCae_Exonerado_NoAdmiteElIndicadorIvaMinimoFueraDeCuentaAjena()
+    {
+        var cae = TestData.Cae() with { Especial = CaeEspecial.Exonerado, CausalEspecial = 1 };
+
+        Assert.Equal(["Detalle[0].IndFact"], (TestData.CfeValido() with
+        {
+            Detalle = [TestData.Linea(iva: IndicadorFacturacion.IvaMinimoMonotributo)],
+        }).ValidarConCae(cae).Select(e => e.Campo));
     }
 
     [Fact]

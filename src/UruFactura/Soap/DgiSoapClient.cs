@@ -192,7 +192,7 @@ internal sealed class DgiSoapClient : IDgiClient, IDisposable
         }
         catch (TaskCanceledException ex)
         {
-            throw new DgiCommunicationException($"Timeout al invocar '{operacion}' (Timeout: {_config.Timeout}).", ex);
+            throw new DgiCommunicationException($"Timeout al invocar '{operacion}' (Timeout: {_httpClient.Timeout}).", ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {

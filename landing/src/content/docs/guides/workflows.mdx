@@ -22,7 +22,7 @@ flowchart TD
     C --> G[Describir el comprobante\nnew Cfe tipo · Detalle · Receptor · Referencias]
     G --> H[EmitirAsync]
     H --> V{¿Válido y hay CAE?}
-    V -- No --> X[❌ CfeValidationException o CaeException\nno se consume ningún número]
+    V -- No --> X[❌ CfeValidationException, CaeException\no CfeDuplicadoException\nno se consume ningún número]
     V -- Sí --> E[CfeEmitido\nnúmero · XML firmado · totales · QR]
     E --> K[EnviarAsync\nsobre EnvioCFE + SOAP/WS-Security]
     K --> L{Acuse del sobre}
@@ -47,6 +47,8 @@ sequenceDiagram
 
     App->>Client: EmitirAsync(cfe)
     Note over Client: Valida el contenido y copia sus listas
+    Client->>Store: BuscarCfesAsync(nroInterno) si lo tiene
+    Note over Client: Si ya hay uno del mismo tipo no anulado por rechazo: CfeDuplicadoException
     Client->>Store: ListarCaesAsync()
     Note over Client: Elige el CAE vigente y el próximo número,<br/>arma el XML, calcula totales y firma
     Client->>Store: RegistrarEmisionAsync(emitido, último número leído)
@@ -232,6 +234,7 @@ classDiagram
         <<static>>
         +GenerarA4(emitido) byte[]
         +GenerarTermico(emitido) byte[]
+        +GenerarQr(emitido) byte[]
     }
 
     IUruFacturaClient <|.. UruFacturaClient

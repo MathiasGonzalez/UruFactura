@@ -50,7 +50,8 @@ dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL   # o el proveedor de t
 
 ## 🛠️ Uso
 
-Todo está en un solo namespace: `using UruFactura;`.
+Todo está en el namespace `UruFactura` (`using UruFactura;`), salvo el almacenamiento en base de datos, que está en
+`UruFactura.EntityFrameworkCore`.
 
 ### 1. Configurar el cliente
 
@@ -64,7 +65,7 @@ var config = new UruFacturaConfig
         DomicilioFiscal = "Av. 18 de Julio 1234",
         Ciudad          = "Montevideo",
         Departamento    = "Montevideo",
-        // Opcionales: NombreComercial, Giro, CodigoSucursal (default 1), Sucursal, Telefonos, Correo,
+        // Opcionales: NombreComercial, Giro, CodigoSucursal (default 1), Sucursal, Telefonos, Correo, InfoAdicional,
         // FechaIncorporacion y UrlVerificacion (leyendas de la representación impresa).
     },
     Ambiente            = Ambiente.Homologacion,
@@ -75,7 +76,8 @@ var config = new UruFacturaConfig
     // de 5.000 UI de los e-Tickets. Obligatoria en Producción.
     UnidadIndexada = new Dictionary<int, decimal> { [2025] = 6.3m },
 
-    // En Producción son obligatorias (la DGI las entrega al habilitar el ambiente).
+    // En Producción son obligatorias (la DGI las entrega al habilitar el ambiente); en Homologación, si se
+    // omiten, se usan los servicios de prueba de la DGI.
     // UrlEnvio     = "https://…/ws_efactura",
     // UrlConsultas = "https://…/ws_consultas",
     // Otras opciones: AlgoritmoFirma (Sha256 por defecto), Timeout (30 s),
@@ -104,12 +106,22 @@ await client.RegistrarCaeAsync(new Cae
 });
 ```
 
-Un CAE por tipo de CFE (y por serie). No se admiten dos CAE de la misma serie con números en común (se
-emitirían números repetidos), y uno registrado por error que todavía no numeró nada se quita con
-`EliminarCaeAsync`. Si la DGI lo entregó como CAE especial, se indica con `Especial`
-(`CaeEspecial.Exonerado` con su `CausalEspecial`, `IvaMinimo`, `Monotributo` o `MonotributoSocialMides`):
-los CFE lo informan y las reglas de esos contribuyentes se validan al emitir. La numeración la lleva el almacenamiento: el en memoria se pierde al reiniciar, por
-eso en Producción el cliente exige [uno durable](#-producción-y-varias-instancias).
+Cada CAE es de un tipo de CFE y una serie; registrar otro con el mismo tipo, serie y comienzo de rango lo
+actualiza. Si hay varios vigentes con números para un tipo, se numera con el de vencimiento más lejano. No se
+admiten dos CAE de la misma serie con números en común (se emitirían números repetidos), y uno registrado por
+error que todavía no numeró nada se quita con `EliminarCaeAsync`. Si la DGI lo entregó como CAE especial, se
+indica con `Especial` (`CaeEspecial.Exonerado` con su `CausalEspecial`, `IvaMinimo`, `Monotributo` o
+`MonotributoSocialMides`): los CFE lo informan y las reglas de esos contribuyentes se validan al emitir. La
+numeración la lleva el almacenamiento: el en memoria se pierde al reiniciar, por eso en Producción el cliente
+exige [uno durable](#-producción-y-varias-instancias).
+
+```csharp
+IReadOnlyList<Cae> caes = await client.ObtenerCaesAsync();   // con su UltimoNroUsado, Disponibles y PorcentajeUso
+
+// Vencidos, agotados, por vencer o con el rango casi usado (por defecto: 7 días y 80 %)
+foreach (var advertencia in await client.ObtenerAdvertenciasCaeAsync(diasAlertaVencimiento: 15, porcentajeAlertaUso: 90m))
+    Console.WriteLine(advertencia);   // "⚠️ CAE 90110001945 (ETicket, serie A) vence en 10 día(s) (…)."
+```
 
 ### 3. Emitir, enviar y consultar
 
@@ -144,12 +156,13 @@ Console.WriteLine(emitido.AceptadoPorDgi ? "✅ Aceptado (AE)" : $"❌ {emitido.
   `Observado` o `Reliquidado`; `AceptadoPorDgi`). El estado lo actualiza el cliente: no se puede cambiar desde afuera.
 - `EnviarAsync([cfe1, cfe2, …])` manda hasta 250 CFE en un sobre. `ConsultarCfeAsync(emitido)` consulta un
   comprobante suelto (útil tras un reinicio).
-- Un CFE que la DGI ya recibió no se reenvía (`InvalidOperationException`): lo trataría como duplicado. Si
+- Un CFE que la DGI ya recibió o que ya tiene resultado no se reenvía (`InvalidOperationException`): lo trataría como duplicado. Si
   el envío terminó en un error de comunicación (por ejemplo, un timeout), no se sabe si llegó: consultalo con
   `ConsultarCfeAsync` antes de reenviarlo. Si el sobre fue rechazado (`BS`), se reenvía el mismo `CfeEmitido`.
 - Con `NroInterno` (por ejemplo, el id del pedido) un reintento no factura dos veces: si ya se emitió un CFE
   del mismo tipo con ese número interno, `EmitirAsync` lanza `CfeDuplicadoException` con el ya emitido en
-  `Existente` (salvo que la DGI lo haya rechazado: entonces emite uno nuevo).
+  `Existente` (salvo que haya quedado anulado por un rechazo de la DGI: entonces emite uno nuevo). El control
+  cubre los reintentos, no dos emisiones simultáneas con el mismo número interno.
 - Los rechazos de la DGI vienen en el acuse; los errores de comunicación (red, timeout, SOAP Fault, HTTP 5xx)
   se lanzan como `DgiCommunicationException`.
 - Se envían a la DGI las e-Facturas, los e-Remitos, los e-Resguardos, las e-Boletas de entrada y sus notas, y los
@@ -158,7 +171,8 @@ Console.WriteLine(emitido.AceptadoPorDgi ? "✅ Aceptado (AE)" : $"❌ {emitido.
   (`EnviarAsync` igual los acepta).
 - Un sobre lleva hasta 250 CFE y 2 MB (el tamaño máximo del formato), firmados con el mismo certificado: la
   carátula lleva el de sus firmas, aunque se haya renovado después.
-- Un CFE que la DGI rechazó queda anulado (`AnuladoPorRechazo`): se emite otro y, si ya se le había enviado al
+- Un CFE que la DGI rechazó queda anulado (`AnuladoPorRechazo`; no los rechazados por E02, que ya existe en la
+  DGI, ni por E09, que no corresponde al CAE): se emite otro y, si ya se le había enviado al
   receptor electrónico, se le comunica (ver [Intercambio](#7-intercambio-con-otros-emisores-electrónicos)).
 
 ### 4. Representación impresa (`UruFactura.Pdf`)
@@ -198,9 +212,9 @@ del día anterior), informa lo retenido o percibido, como **anulados** los CFE q
 reenvía corregido.
 
 El primer envío de una fecha usa la secuencia 1 (`secEnvio`); para corregir un reporte ya recibido se
-reenvía completo con la siguiente (`secEnvio: 2`, …). Los CFE se leen de a uno, sin cargarlos todos en
-memoria. Si el almacenamiento no tiene completos los de esa fecha (el en memoria, tras un reinicio), falla
-en lugar de declarar cero comprobantes.
+reenvía completo con la siguiente (`secEnvio: 2`, … hasta 99). Los CFE se leen de a uno, sin cargarlos todos en
+memoria. Si la fecha es futura o el almacenamiento no tiene completos los CFE de esa fecha (el en memoria, tras
+un reinicio o pasados sus `DiasRetencionCfe`, 7 por defecto), falla en lugar de declarar cero comprobantes.
 
 ### 6. Otros comprobantes
 
@@ -225,7 +239,7 @@ var conPercepcion = factura with
     }],
 };
 
-// Nota de crédito: referencia con monto y moneda del original (obligatorios desde CFE v25) y, si no es en
+// Nota de crédito: referencia con monto y moneda del original (obligatorios) y, si no es en
 // pesos, su tipo de cambio (TipoCambioCfeRef). La fecha (FechaCfe) es opcional; si se informa, la DGI la controla.
 var nc = new Cfe(TipoCfe.NotaCreditoETicket)
 {
@@ -329,10 +343,14 @@ archivos adjuntos con el nombre que indica la DGI; los proveedores habilitados d
 // ¿El cliente es receptor electrónico? (padrón de la DGI: correo y servicio web de intercambio)
 var cliente = await client.ConsultarEmisorElectronicoAsync("214844360018");
 
-// Emisor: sobre con los CFE del cliente y su adenda (sobre.NombreArchivo: Sob_RUC_AAAAMMDD_Id.xml)
-SobreReceptor sobre = await client.GenerarSobreReceptorAsync([factura]);
+// Emisor: sobre con los CFE emitidos del cliente y su adenda (sobre.NombreArchivo: Sob_RUC_AAAAMMDD_Id.xml).
+// Salvo los e-Tickets, cada CFE se envía antes a la DGI (no hace falta esperar su resultado).
+CfeEmitido facturaEmitida = await client.EmitirAsync(factura);
+await client.EnviarAsync(facturaEmitida);
+SobreReceptor sobre = await client.GenerarSobreReceptorAsync([facturaEmitida]);
 if (cliente?.UrlServicioWeb is { } url)
     await client.EnviarIntercambioAsync(url, OperacionIntercambio.Sobre, sobre.Xml);   // o por correo
+// La RespuestaIntercambio indica si lo recibió (Recibido) o si hay que reintentar más tarde (Reintentar).
 
 // Emisor: lee el acuse del sobre y la respuesta a cada comprobante (aceptación o rechazo comercial)
 AcuseSobre acuseReceptor = client.LeerAcuseReceptor(xmlAckSobre);       // acuseReceptor.IdEmisor == sobre.IdEmisor
@@ -344,17 +362,22 @@ NotificacionAnulacion aviso = await client.GenerarNotificacionAnulacionAsync([re
 // Receptor: recibe el sobre de un proveedor, lo controla (S01-S07; firma, CAE y formato de cada CFE)
 // y devuelve el acuse firmado (recibido.XmlAcuse, recibido.NombreArchivoAcuse)
 SobreRecibido recibido = await client.RecibirSobreAsync(xmlSobre, nombreArchivoAdjunto);
-// Receptor: responde cada comprobante; los motivos comerciales son E20 a E60
+// Receptor: responde cada comprobante, por número de orden en el sobre: rechaza los que no pasaron los
+// controles y los que indiques (E02 a E07, E10 a E12 o los comerciales E20 a E60, con su glosa)
 RespuestaCfes respuestaCfes = await client.ResponderCfesAsync(recibido, new Dictionary<int, IReadOnlyList<MotivoRechazo>>
 {
     [2] = [MotivoRechazo.DiferenciaDePrecios("No es el precio de lista")],
 });
+
+// Receptor: lee la comunicación de CFE anulados por rechazo de la DGI que envió un proveedor
+IReadOnlyList<CfeAnulado> anulados = client.LeerNotificacionAnulacion(xmlAnulacion);
 ```
 
 Los acuses y la comunicación de anulación van firmados, y al leer los de otro emisor se verifica su firma y
 que sean para el propio RUT (quien recibe debe además comprobar, si lo necesita, que el certificado firmante
-sea del otro emisor). Detectar sobres repetidos (mismo RUT emisor y número) le corresponde a la aplicación, que
-es la que los conserva.
+sea del otro emisor: `FirmaDigital.VerificarFirma(xml)` devuelve el certificado con que se firmó un XML, o
+`null` si la firma no es válida). Detectar sobres repetidos (mismo RUT emisor y número) le corresponde a la
+aplicación, que es la que los conserva.
 
 ### 8. Validaciones locales
 
@@ -375,9 +398,11 @@ con el CAE que numera. Todo lo que pasa la
 validación produce un XML válido contra el XSD (los tests lo comprueban con miles de CFE aleatorios). Cada
 error es un `ErrorValidacion` con el campo (`Detalle[0].PrecioUnitario`, `Receptor.Documento`, …) y el motivo,
 para mostrarlo junto al dato. La configuración (emisor, certificado, URLs) y cada CAE se validan al construir
-el cliente y al registrarlos.
+el cliente y al registrarlos (`config.Validar()` devuelve los errores de la configuración sin construirlo).
+`Rut.EsValido` y `Ci.EsValida` controlan el dígito verificador por separado.
 Los montos se calculan con la misma precisión con que se escriben en el XML (cantidad 3 decimales, precio 6,
-montos 2) y redondeo comercial, para que coincidan con lo que recalcula la DGI. Las reglas que dependen de
+montos 2) y redondeo comercial, para que coincidan con lo que recalcula la DGI (`cfe.CalcularTotales()` los
+devuelve sin emitir). Las reglas que dependen de
 datos de la DGI (por ejemplo, si el emisor está habilitado) solo las valida la DGI.
 
 ---
@@ -413,7 +438,7 @@ await client.EnviarReporteDiarioAsync(HoraUruguay.Hoy().AddDays(-1));
 - Las claves `Id` son `Guid` ordenados por tiempo (UUID v7; en SQL Server, el GUID secuencial de EF Core, porque
   SQL Server ordena `uniqueidentifier` por los últimos bytes) para que el índice primario no se fragmente.
 - `FechaFirma` se guarda en UTC (PostgreSQL/Npgsql no admite otro offset en `timestamp with time zone`).
-- `store.BuscarCfesAsync(nroInterno)` devuelve los CFE de un número interno. Para otras consultas (por
+- `store.BuscarCfesAsync(nroInterno)` devuelve los CFE de un número interno, por fecha de firma. Para otras consultas (por
   ejemplo, los pendientes de resultado), las entidades son públicas: consultá `db.Cfes` y usá
   `entidad.ToCfeEmitido()` (por ejemplo, para `client.ConsultarCfeAsync`).
 - Otro almacenamiento: implementá `IUruFacturaStore`; `RegistrarEmisionAsync` debe avanzar el CAE y guardar
@@ -424,8 +449,9 @@ await client.EnviarReporteDiarioAsync(HoraUruguay.Hoy().AddDays(-1));
 `UruFacturaClient` es thread-safe: registralo como singleton (como `IUruFacturaClient`, que además permite
 mockearlo en tests). En APIs de alto tráfico podés pasarle un `HttpClient` de `IHttpClientFactory`
 (`new UruFacturaClient(config, httpClient: …)`); en ese caso su handler debe tener el certificado de cliente
-TLS y la validación del servidor configurados. Para tests o un transporte propio, `dgiClient:` acepta un
-`IDgiClient`, y `reloj:` un `TimeProvider` para las fechas fiscales.
+TLS y la validación del servidor configurados, y rige su propio `Timeout` (que no puede ser infinito), no el de
+la configuración. Para tests o un transporte propio, `dgiClient:` acepta un `IDgiClient` (no se combina con
+`httpClient:`), y `reloj:` un `TimeProvider` para las fechas fiscales.
 
 ---
 
@@ -473,58 +499,17 @@ TLS y la validación del servidor configurados. Para tests o un transporte propi
 
 | Excepción | Cuándo |
 |-----------|--------|
-| `UruFacturaException` | Base de todas; configuración inválida, Producción sin almacenamiento, sobre con más de 250 CFE o de 2 MB, CFE que no se pueden enviar juntos a un receptor, mensaje de intercambio con firma inválida o que no es para este RUT |
-| `CfeValidationException` | El CFE no es válido (`Errores`: campo y motivo de cada uno); no se consumió ningún número |
+| `UruFacturaException` | Base de todas; configuración inválida, Producción sin almacenamiento o sin la `UnidadIndexada` del año anterior al comprobante, sobre con más de 250 CFE, de 2 MB o con un CFE repetido, CFE que no se pueden enviar juntos a un receptor, reporte diario de una fecha futura, con `secEnvio` fuera de 1-99 o sin todos los CFE de la fecha en el almacenamiento, sobre recibido que no es XML, mensaje de intercambio con firma inválida o que no es para este RUT |
+| `CfeValidationException` | El CFE no es válido, incluidas las reglas del CAE especial (`Errores`: campo y motivo de cada uno); no se consumió ningún número |
 | `CfeDuplicadoException` | Ya se emitió un CFE del mismo tipo con el mismo `NroInterno` (`Existente`) |
-| `CaeException` | CAE inválido o superpuesto con otro al registrarlo, o no hay CAE vigente con números para el tipo |
+| `CaeException` | CAE inválido o superpuesto con otro al registrarlo, CAE que no está registrado o ya numeró al eliminarlo, o no hay CAE vigente con números para el tipo |
 | `FirmaDigitalException` | El certificado no se puede cargar (archivo, contraseña) o no tiene clave privada; falla de firma |
-| `DgiCommunicationException` | Red, timeout, SOAP Fault o HTTP sin acuse (`CodigoRespuesta`: `SOAP_FAULT` o el código HTTP) |
+| `DgiCommunicationException` | Red, timeout, SOAP Fault o HTTP sin acuse (`CodigoRespuesta`: `SOAP_FAULT`, el código HTTP o `null`) |
 | `PdfGenerationException` | Falla al generar el PDF (`UruFactura.Pdf`) |
 
----
-
-## 🔄 Cambios respecto de 2.0.0
-
-| 2.0.0 | Ahora |
-|---|---|
-| `TipoIva` (`Exento`, `Minimo`, `Basico`, `Suspendido`) y `LineaDetalle.IndFactIva` | `IndicadorFacturacion` (`Exento`, `TasaMinima`, `TasaBasica`, `IvaEnSuspenso`, …, con el código de la DGI) y `LineaDetalle.IndFact` |
-| `Totales.MontoNetoExento` | `Totales.MontoNoGravado` (incluye el indicador 16); nuevos `MontoNoFacturable`, `MontoPagar`, `MontoImpuestoPercibido`, `MontoNetoOtraTasa`, `IvaOtraTasa`, `MontoCreditoFiscal` |
-| `RefCfe.TipoCfe`, `Serie`, `NroCfe` y `FechaCfe` obligatorios | opcionales (`Global` para la referencia global; la fecha, opcional) |
-| El reporte diario resumía por fecha de emisión, en la moneda de cada CFE | Por fecha de firma, en pesos, con anulados y e-Tickets sobre el tope; `IUruFacturaStore.ListarCfesAsync` lista por `CfeEmitido.FechaReporte` |
-| `ValorUnidadIndexada` opcional | `UnidadIndexada` (UI al 31/12 de cada año, obligatoria en Producción): el tope sale del año anterior a cada comprobante |
-| `Moneda` enum (UYU, USD, EUR) | `Moneda` struct con cualquier código ISO 4217 de la tabla de la DGI (`new Moneda("BRL")`); se guarda como el código |
-| `Totales.MontoPagar` calculado (total + no facturable) | Lo informa `CalcularTotales`: total + retenido/percibido + no facturable |
-| Fecha de emisión hasta hoy | Hasta 60 días posteriores (como la DGI) |
-| e-Factura con receptor solo con RUT; e-Remito sin receptor | El receptor según el formato: nombre y domicilio en la e-Factura, documento en el e-Remito, domicilio, departamento y país en exportación |
-| `MntBruto` 3 en ventas por cuenta ajena de un mandante IVA mínimo | Sin `MntBruto` (la DGI rechaza el 3 por cuenta ajena, K-C1) |
-| Códigos de retención de texto libre | Numéricos de hasta 8 dígitos (los de la DGI) |
-| `IDgiClient` con 4 operaciones | Además `ConsultarEmisoresAsync` y `EnviarIntercambioAsync` |
-| La firma incluía solo el certificado en `KeyInfo` | Además `X509IssuerSerial` (emisor y número de serie, zona I del formato) |
-| `FirmaDigital.VerificarFirma(xml)` exigía el certificado en la firma | `VerificarFirma(xml, certificadoDelSobre)`: una firma con solo `X509IssuerSerial` se verifica con el certificado de la carátula, y los sobres recibidos por intercambio lo usan |
-| EF Core: tablas de 2.0.0 | Columnas nuevas `UruFacturaCfes.FechaReporte` (con índice, en lugar del de `FechaEmision`) y `UruFacturaCaes.Especial`/`CausalEspecial`: generá una migración |
-
-## 🔄 Cambios respecto de 1.x
-
-| 1.x | 2.0 |
-|---|---|
-| `UruFactura` (con PDF) / `UruFactura.Lite` | `UruFactura` (sin PDF) + `UruFactura.Pdf` |
-| `UruFactura.Lite.EntityFrameworkCore` | `UruFactura.EntityFrameworkCore` (uno solo) |
-| `using UruFactura.Models; .Enums; .Configuration; …` | `using UruFactura;` |
-| `RutEmisor`, `RazonSocialEmisor`, … en la config | `config.Emisor` (`Emisor`) |
-| `client.CrearETicket()` + `cfe.Detalle.Add(…)` | `new Cfe(TipoCfe.ETicket) { Detalle = [ … ] }` |
-| `AsignarCae` / `AsignarCaeAsync` + `EnviarCfeAsync` | `EmitirAsync` (devuelve `CfeEmitido`) + `EnviarAsync` |
-| `client.Cae.RegistrarCae`, `CargarCaesAsync`, `ICaeRepository`, `ICaeRepositoryCompartido`, `ICfeRepository` | `RegistrarCaeAsync` + `IUruFacturaStore` (`InMemoryStore`, `EfUruFacturaStore`) |
-| `Cae.NroSerie` | se identifica por tipo, serie y rango |
-| `RespuestaDgi.Exitoso` | `AcuseSobre.Recibido`, `EstadoEnvio.TodosAceptados`, `CfeEmitido.AceptadoPorDgi` |
-| `SOAP_FAULT` / HTTP en `RespuestaDgi.Codigo` | `DgiCommunicationException` |
-| `EnviarReporteDiarioAsync(DateTime, cfes)` | `EnviarReporteDiarioAsync(DateOnly)` (desde el almacenamiento) |
-| `client.GenerarPdfA4(cfe)` | `CfePdf.GenerarA4(emitido)` |
-| `UruFacturaClientBuilder` | `new UruFacturaClient(config, store:, httpClient:, dgiClient:, reloj:)` |
-| `ICfeXmlBuilder`, `ICfeFirmante`, `ICfeQrGenerator`, `IDgiSoapClient` | internos; `IDgiClient` para un transporte propio; `Certificado` para Key Vault/HSM |
-| `TipoDocumentoReceptor.DocumentoExterior` | `TipoDocumentoReceptor.Otro` |
-| `CfeFirmante.VerificarFirma(xml)` (`bool`) | `FirmaDigital.VerificarFirma(xml)`: devuelve el certificado firmante, para comprobar que es del emisor |
-| `CfeValidationException.Errors` (texto) | `CfeValidationException.Errores` (`ErrorValidacion`: campo y motivo) |
-| Estados de la DGI como texto (`"AE"`, `"AS"`, …) | `EstadoCfe`, `EstadoSobre`, `EstadoReporte` |
+Las operaciones fuera de orden lanzan `InvalidOperationException`: reenviar un CFE que la DGI ya recibió o que tiene
+resultado, consultar un sobre que no fue recibido, armar el sobre al receptor con un CFE que todavía no se envió a
+la DGI, comunicar la anulación de un CFE que no está anulado o responder un sobre rechazado.
 
 ---
 
@@ -550,7 +535,7 @@ dotnet test UruFactura.slnx
 
 Los tests validan el XML generado contra los XSD y WSDL oficiales de la DGI (`tests/UruFactura.Tests/Schemas/dgi`).
 
-Las pruebas de `SimuladorDgiTests.cs` emiten, envían y consultan cada tipo de CFE, notas con referencia y el reporte diario contra [dgi-simulador](https://github.com/MathiasGonzalez/dgi-simulador), que responde como los servicios de la DGI. Fallan si un CFE no es aceptado o si el simulador deja una advertencia. Sin la variable `DGI_SIMULADOR_URL` se saltean:
+Las pruebas de `SimuladorDgiTests.cs` emiten, envían y consultan e-Tickets, e-Facturas (en pesos, en dólares, con IVA incluido, con percepción y con secreto profesional), la e-Factura de exportación, el e-Remito, el e-Resguardo y la e-Boleta de entrada, notas con referencia y el reporte diario contra [dgi-simulador](https://github.com/MathiasGonzalez/dgi-simulador), que responde como los servicios de la DGI. Fallan si un CFE no es aceptado o si el simulador deja una advertencia. Sin la variable `DGI_SIMULADOR_URL` se saltean:
 
 ```bash
 docker run -d -p 8080:8080 ghcr.io/mathiasgonzalez/dgi-simulador

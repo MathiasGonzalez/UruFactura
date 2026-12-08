@@ -125,7 +125,7 @@ var eticket = await client.EmitirAsync(new Cfe(TipoCfe.ETicket)
     [
         new LineaDetalle { NombreItem = "Detergente 1L", Cantidad = 3, PrecioUnitario = 85m, IndFact = IndicadorFacturacion.TasaBasica },          // 22 %
         new LineaDetalle { NombreItem = "Aceite girasol 900ml", Cantidad = 2, PrecioUnitario = 120m, IndFact = IndicadorFacturacion.TasaMinima },  // 10 %
-        new LineaDetalle { NombreItem = "Ibuprofeno 400mg x20", Cantidad = 1, PrecioUnitario = 210m, IndFact = IndicadorFacturacion.Exento },  // exento
+        new LineaDetalle { NombreItem = "Leche entera 1L", Cantidad = 2, PrecioUnitario = 45m, IndFact = IndicadorFacturacion.Exento },        // exento
     ],
 });
 ```
@@ -166,7 +166,7 @@ var exportacion = await client.EmitirAsync(new Cfe(TipoCfe.EFacturaExportacion)
 
 **Escenario:** cliente devuelve una unidad de un e-Ticket anterior.
 
-> ⚠️ **Desde formato CFE v25 (obligatorio 3/3/2026):** las referencias en notas de crédito/débito deben incluir `MontoCfeRef` y `MonedaCfeRef` del comprobante original, y `TipoCambioCfeRef` si no es en pesos; no puede haber dos referencias al mismo comprobante. La DGI aplica controles estrictos desde el 15/4/2026 y, desde v25.2, controla que `FechaCfe` (opcional) sea la del comprobante original. Si no se puede identificar el comprobante, se usa una referencia global (`Global = true` con el motivo en `Razon`).
+> ⚠️ Las referencias en notas de crédito/débito deben incluir `MontoCfeRef` y `MonedaCfeRef` del comprobante original, y `TipoCambioCfeRef` si no es en pesos; no puede haber dos referencias al mismo comprobante. `FechaCfe` es opcional: si se informa, la DGI controla que sea la del comprobante original. Si no se puede identificar el comprobante, se usa una referencia global (`Global = true` con el motivo en `Razon`).
 
 ```csharp
 var nc = await client.EmitirAsync(new Cfe(TipoCfe.NotaCreditoETicket)
@@ -179,7 +179,7 @@ var nc = await client.EmitirAsync(new Cfe(TipoCfe.NotaCreditoETicket)
             Serie        = "A",
             NroCfe       = 125,                       // número del comprobante original
             FechaCfe     = new DateOnly(2025, 5, 10),
-            MontoCfeRef  = 1979.80m,                  // monto total del comprobante original (F-C8)
+            MontoCfeRef  = 1979.80m,                  // monto del comprobante original que se ajusta (F-C8)
             MonedaCfeRef = Moneda.PesoUruguayo,       // moneda del comprobante original (F-C9)
             Razon        = "Devolución — producto dañado",
         },

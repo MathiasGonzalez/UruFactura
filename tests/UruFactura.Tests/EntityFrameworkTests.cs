@@ -102,8 +102,24 @@ public sealed class EntityFrameworkTests : IDisposable
         await store.GuardarCaeAsync(NuevoCae());
         await store.GuardarCfesAsync([Emitido(1)]); // el número ya está registrado (p. ej. por otro CAE superpuesto)
 
-        await Assert.ThrowsAsync<DbUpdateException>(async () => await store.RegistrarEmisionAsync(Emitido(1), 0));
+        await Assert.ThrowsAsync<UruFacturaException>(async () => await store.RegistrarEmisionAsync(Emitido(1), 0));
 
+        Assert.Equal(0, (await store.ListarCaesAsync()).Single().UltimoNroUsado);
+    }
+
+    [Fact]
+    public async Task RegistrarEmision_OtroErrorDeLaBase_SePropaga()
+    {
+        // Un error que no es un CFE ya registrado no se confunde con una carrera ni con rangos superpuestos.
+        var store = Store();
+        await store.GuardarCaeAsync(NuevoCae());
+        await using (var db = Db())
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER falla BEFORE INSERT ON UruFacturaCfes BEGIN SELECT RAISE(ABORT, 'falla'); END;");
+
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(async () => await store.RegistrarEmisionAsync(Emitido(1), 0));
+
+        Assert.IsNotType<DbUpdateConcurrencyException>(ex);
         Assert.Equal(0, (await store.ListarCaesAsync()).Single().UltimoNroUsado);
     }
 

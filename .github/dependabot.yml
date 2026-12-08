@@ -11,7 +11,7 @@ updates:
     directories: ["/src/*", "/tests/*"]
     schedule:
       interval: monthly
-    # FluentReport 3.1.0 exige SkiaSharp >= 4.154, así que ya no se congela en 3.x.
+    # SkiaSharp se actualiza con el resto: FluentReport exige SkiaSharp >= 4.154.
     groups:
       nuget:
         patterns: ["*"]

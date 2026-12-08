@@ -1,8 +1,9 @@
 namespace UruFactura;
 
 /// <summary>
-/// Indicador del motivo de traslado para e-Remito (181) y e-Remito Despachante (131),
-/// según el esquema e-CFE de la DGI de Uruguay.
+/// Motivo del traslado del e-Remito (181) y del e-Remito de exportación (124), y sus contingencias. En el XML se
+/// informa el <c>TipoTraslado</c>: <see cref="TrasladoPorVenta"/> como 1 (venta) y el resto como 2 (traslado
+/// interno).
 /// </summary>
 public enum IndTraslado
 {

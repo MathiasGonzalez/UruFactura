@@ -37,7 +37,7 @@ Si actualmente construís los XML y llamadas SOAP a mano:
 ```csharp
 // ❌ Antes: construir XML manualmente y llamar SOAP
 var xml = $@"<?xml version=""1.0"" encoding=""UTF-8""?>
-<CFE xmlns=""http://www.dgi.gub.uy/wdgi/CFEv1"">
+<CFE xmlns=""http://cfe.dgi.gub.uy"" version=""1.0"">
   <eTck>
     <TmstFirma>{DateTime.UtcNow:o}</TmstFirma>
     <Encabezado>
@@ -176,10 +176,19 @@ Si estás migrando desde un módulo de facturación electrónica de un ERP (Bisc
    await client.RegistrarCaeAsync(new Cae { NumeroAutorizacion = "…", TipoCfe = TipoCfe.ETicket, Serie = "A", RangoDesde = 1, RangoHasta = 1000, FechaVencimiento = … });
    ```
 
+   Si trasladás un CAE que el sistema anterior ya usó, indicá el último número emitido en `UltimoNroUsado`: la numeración sigue desde el siguiente.
+
 7. **Cambiar a producción**
 
    ```csharp
-   Ambiente = Ambiente.Produccion
+   var config = configHomologacion with
+   {
+       Ambiente       = Ambiente.Produccion,
+       UrlEnvio       = "https://…/ws_efactura",    // las entrega la DGI
+       UrlConsultas   = "https://…/ws_consultas",
+       UnidadIndexada = new Dictionary<int, decimal> { [2025] = 6.3m },
+   };
+   var client = new UruFacturaClient(config, store: miStoreDurable);   // en Producción el almacenamiento es obligatorio
    ```
 
 </Steps>

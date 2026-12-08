@@ -230,6 +230,7 @@ var config = new UruFacturaConfig
     Ambiente            = Ambiente.Produccion,
     UrlEnvio            = "https://…/ws_efactura",    // obligatorias en Producción:
     UrlConsultas        = "https://…/ws_consultas",   // las entrega la DGI
+    UnidadIndexada      = new Dictionary<int, decimal> { [2025] = 6.3m },   // obligatoria en Producción
     RutaCertificado     = "/ruta/certificado.p12",
     PasswordCertificado = Environment.GetEnvironmentVariable("CERT_PASSWORD"),
 };
