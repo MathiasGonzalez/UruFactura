@@ -65,7 +65,7 @@ internal static class Intercambio
     /// <exception cref="UruFacturaException">
     /// Si no es XML o su carátula no tiene el RUT del emisor y el número de envío: sin ellos no se puede responder.
     /// </exception>
-    internal static SobreLeido LeerSobre(string xml, string rutPropio)
+    internal static SobreLeido LeerSobre(string xml, string rutPropio, Func<X509Certificate2, string, bool> esDelRut)
     {
         XmlDocument doc;
         try
@@ -124,6 +124,8 @@ internal static class Intercambio
             cert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(certificado));
             if (fecha is { } f && (f < cert.NotBefore || f > cert.NotAfter))
                 Motivo("S03", $"El certificado no estaba vigente el {f.ToOffset(HoraUruguay.Offset):dd/MM/yyyy}.");
+            if (!esDelRut(cert, rutEmisor!))
+                Motivo("S02", $"El certificado de la carátula no es del RUT {rutEmisor}.");
         }
         catch (Exception ex) when (ex is FormatException or System.Security.Cryptography.CryptographicException)
         {
@@ -361,11 +363,11 @@ internal static class Intercambio
 
     /// <summary>Lee el acuse de recibo (<c>ACKSobre</c>) que un receptor envió por un sobre de <paramref name="rutPropio"/>.</summary>
     /// <exception cref="UruFacturaException">Si la firma no es válida o el acuse no es de un sobre de este emisor.</exception>
-    internal static AcuseSobre LeerAcuseSobre(string xml, string rutPropio)
+    internal static AcuseSobre LeerAcuseSobre(string xml, string rutPropio, Func<X509Certificate2, string, bool> esDelRut)
     {
         try
         {
-            return DgiRespuestaParser.AcuseSobreDe(Firmado(xml, "ACKSobre", "RUCEmisor", rutPropio), xml,
+            return DgiRespuestaParser.AcuseSobreDe(Firmado(xml, "ACKSobre", "RUCEmisor", rutPropio, "RUCReceptor", esDelRut), xml,
                 "Sobre recibido por el receptor electrónico. Su respuesta a cada comprobante llega aparte (ACKCFE).");
         }
         catch (DgiCommunicationException ex)
@@ -376,11 +378,11 @@ internal static class Intercambio
 
     /// <summary>Lee la respuesta a los comprobantes (<c>ACKCFE</c>) que un receptor envió por un sobre de <paramref name="rutPropio"/>.</summary>
     /// <exception cref="UruFacturaException">Si la firma no es válida o la respuesta no es de un sobre de este emisor.</exception>
-    internal static EstadoEnvio LeerRespuestaCfes(string xml, string rutPropio)
+    internal static EstadoEnvio LeerRespuestaCfes(string xml, string rutPropio, Func<X509Certificate2, string, bool> esDelRut)
     {
         try
         {
-            return DgiRespuestaParser.EstadoEnvioDe(Firmado(xml, "ACKCFE", "RUCEmisor", rutPropio), xml);
+            return DgiRespuestaParser.EstadoEnvioDe(Firmado(xml, "ACKCFE", "RUCEmisor", rutPropio, "RUCReceptor", esDelRut), xml);
         }
         catch (DgiCommunicationException ex)
         {
@@ -390,9 +392,9 @@ internal static class Intercambio
 
     /// <summary>Lee la comunicación de CFE anulados por rechazo de la DGI que un proveedor envió a <paramref name="rutPropio"/>.</summary>
     /// <exception cref="UruFacturaException">Si la firma no es válida, no está dirigida a este receptor o no se puede interpretar.</exception>
-    internal static IReadOnlyList<CfeAnulado> LeerNotificacionAnulacion(string xml, string rutPropio)
+    internal static IReadOnlyList<CfeAnulado> LeerNotificacionAnulacion(string xml, string rutPropio, Func<X509Certificate2, string, bool> esDelRut)
     {
-        var doc = Firmado(xml, "CFEs_Anulados_x_RechazoDGI", "RUCReceptor", rutPropio);
+        var doc = Firmado(xml, "CFEs_Anulados_x_RechazoDGI", "RUCReceptor", rutPropio, "RUCEmisor", esDelRut);
         var rutEmisor = Texto(Hijo(doc.DocumentElement!, "Caratula"), "RUCEmisor") ?? "";
         return
         [
@@ -405,23 +407,26 @@ internal static class Intercambio
     }
 
     /// <summary>
-    /// Carga un mensaje firmado de otro emisor y comprueba la firma, el elemento raíz y que el RUT de
-    /// <paramref name="campoRut"/> en la carátula sea el propio.
+    /// Carga un mensaje firmado de otro emisor y comprueba la firma, el elemento raíz, que el RUT de
+    /// <paramref name="campoRut"/> en la carátula sea el propio y que el certificado firmante sea del RUT de
+    /// <paramref name="campoFirmante"/>.
     /// </summary>
-    private static XmlDocument Firmado(string xml, string raiz, string campoRut, string rutPropio)
+    private static XmlDocument Firmado(
+        string xml, string raiz, string campoRut, string rutPropio, string campoFirmante, Func<X509Certificate2, string, bool> esDelRut)
     {
-        using (var firmante = FirmaDigital.VerificarFirma(xml))
-        {
-            if (firmante is null)
-                throw new UruFacturaException($"La firma del {raiz} no es válida.");
-        }
+        using var firmante = FirmaDigital.VerificarFirma(xml)
+            ?? throw new UruFacturaException($"La firma del {raiz} no es válida.");
 
         var doc = XmlSeguro.Cargar(xml, preservarEspacios: true);
         if (doc.DocumentElement is not { } elemento || elemento.LocalName != raiz || elemento.NamespaceURI != CfeXml.NsUri)
             throw new UruFacturaException($"Se esperaba un {raiz} y llegó {doc.DocumentElement?.LocalName}.");
-        var rut = Texto(Hijo(elemento, "Caratula"), campoRut);
+        var caratula = Hijo(elemento, "Caratula");
+        var rut = Texto(caratula, campoRut);
         if (rut != rutPropio)
             throw new UruFacturaException($"El {raiz} no es para este emisor: su {campoRut} es {rut}.");
+        var rutFirmante = Texto(caratula, campoFirmante);
+        if (rutFirmante is null || !esDelRut(firmante, rutFirmante))
+            throw new UruFacturaException($"El {raiz} está firmado con un certificado que no es del {campoFirmante} {rutFirmante}.");
         return doc;
     }
 

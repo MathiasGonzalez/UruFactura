@@ -95,9 +95,9 @@ if (firmante is null)
     throw new Exception("La firma no es válida.");
 
 // La firma solo prueba que el XML no cambió desde que lo firmó el titular del certificado, que viene
-// en el propio XML: comprobá que el certificado sea del emisor (por ejemplo, que su sujeto contenga
-// el RUT de RUCEmisor) y, si corresponde, su cadena de confianza.
-if (!firmante.Subject.Contains(rutEmisor))
+// en el propio XML: comprobá que el certificado sea del emisor (su sujeto tiene serialNumber=RUC más el
+// RUT de RUCEmisor) y, si corresponde, su cadena de confianza.
+if (!Rut.EsDelCertificado(firmante, rutEmisor))
     throw new Exception("El CFE no está firmado por el emisor.");
 ```
 

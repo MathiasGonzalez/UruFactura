@@ -43,11 +43,11 @@ El cliente es `IDisposable`: `Dispose()` libera el certificado que cargó de `Ru
 | `Task<AcuseReporte> EnviarReporteDiarioAsync(DateOnly fecha, int secEnvio = 1, CancellationToken ct = default)` | Reporte diario firmado (formato v13.2) con los CFE **firmados** en la fecha, tomados del almacenamiento: montos en pesos por fecha de comprobante y sucursal, rechazados por la DGI como anulados y, con `UnidadIndexada`, los e-Tickets sobre el tope. `secEnvio` (1-99) 1 el primero; para corregir uno ya recibido, la secuencia anterior + 1. `UruFacturaException` si la fecha es futura, `secEnvio` está fuera de rango o el almacenamiento no tiene completos los CFE de la fecha |
 | `Task<EmisorElectronico?> ConsultarEmisorElectronicoAsync(string rut, CancellationToken ct = default)` | Padrón de emisores electrónicos de la DGI: si el RUT es receptor electrónico, su correo y servicio web de intercambio; `null` si no figura (`ArgumentException` si el RUT no es válido) |
 | `Task<SobreReceptor> GenerarSobreReceptorAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken ct = default)` | Sobre `EnvioCFE_entreEmpresas` para un receptor electrónico, con la adenda de cada CFE. Mismo receptor (RUT), sin CFC (`UruFacturaException`) y, salvo e-Tickets, ya enviados a la DGI (`InvalidOperationException`) |
-| `AcuseSobre LeerAcuseReceptor(string xml)` / `EstadoEnvio LeerRespuestaReceptor(string xml)` | Lee el `ACKSobre` y el `ACKCFE` de un receptor (firma verificada, dirigidos a este RUT) |
+| `AcuseSobre LeerAcuseReceptor(string xml)` / `EstadoEnvio LeerRespuestaReceptor(string xml)` | Lee el `ACKSobre` y el `ACKCFE` de un receptor (firma verificada, dirigidos a este RUT y firmados con un certificado del `RUCReceptor`; si no, `UruFacturaException`) |
 | `Task<NotificacionAnulacion> GenerarNotificacionAnulacionAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken ct = default)` | Comunicación firmada al receptor de los CFE que la DGI rechazó (`CfeEmitido.AnuladoPorRechazo`; `InvalidOperationException` si alguno no lo está) |
-| `Task<SobreRecibido> RecibirSobreAsync(string xml, string? nombreArchivo = null, CancellationToken ct = default)` | Recibe un sobre de un proveedor: controles S01-S07 y de cada CFE (firma E04, formato E05, CAE E03/E07, repetidos E02) y el `ACKSobre` firmado para devolver |
+| `Task<SobreRecibido> RecibirSobreAsync(string xml, string? nombreArchivo = null, CancellationToken ct = default)` | Recibe un sobre de un proveedor: controles S01-S07 (`S02` también si el certificado de la carátula no es del `RUCEmisor`) y de cada CFE (firma E04, formato E05, CAE E03/E07, repetidos E02) y el `ACKSobre` firmado para devolver |
 | `Task<RespuestaCfes> ResponderCfesAsync(SobreRecibido sobre, IReadOnlyDictionary<int, IReadOnlyList<MotivoRechazo>>? rechazos = null, CancellationToken ct = default)` | `ACKCFE` firmado: AE/BE por CFE con los rechazos de los controles y los que indiques por `NroOrdinal` (`E02`-`E07`, `E10`-`E12` o los comerciales `E20`-`E60`, con glosa; si no, `ArgumentException`). `InvalidOperationException` si el sobre fue rechazado |
-| `IReadOnlyList<CfeAnulado> LeerNotificacionAnulacion(string xml)` | Lee la comunicación de anulación de un proveedor |
+| `IReadOnlyList<CfeAnulado> LeerNotificacionAnulacion(string xml)` | Lee la comunicación de anulación de un proveedor (firma verificada, dirigida a este RUT y firmada con un certificado del `RUCEmisor`; si no, `UruFacturaException`) |
 | `Task<RespuestaIntercambio> EnviarIntercambioAsync(string url, OperacionIntercambio operacion, string xml, CancellationToken ct = default)` | Envía un mensaje al servicio web de intercambio de otro emisor (`ws_efactura_intercambio`, WS-Security) |
 
 ---
@@ -68,6 +68,7 @@ public sealed record UruFacturaConfig
     public TimeSpan Timeout { get; init; }                  // default: 30 s
     public bool OmitirValidacionSsl { get; init; }          // default: false; en Producción no es válida
     public IReadOnlyDictionary<int, decimal> UnidadIndexada { get; init; }   // UI al 31/12 de cada año: la del año anterior a cada CFE fija el tope de 5.000 UI; obligatoria en Producción
+    public Func<X509Certificate2, string, bool>? CertificadoEsDelRut { get; init; }   // intercambio: si un certificado es del RUT que envía; default: Rut.EsDelCertificado
 
     public IReadOnlyList<string> Validar();                 // errores (vacía si es válida)
 }
@@ -302,9 +303,10 @@ Los rechazos de la DGI van en el resultado; los errores de comunicación (red, t
 | Miembro | Descripción |
 |---------|-------------|
 | `CfePdf.GenerarA4(emitido)`, `GenerarTermico(emitido)`, `GenerarQr(emitido)` | Representación impresa (paquete `UruFactura.Pdf`) |
-| `FirmaDigital.VerificarFirma(string xmlFirmado, X509Certificate2? certificadoDelSobre = null)` | Verifica la firma de un CFE (por ejemplo, de un proveedor) y devuelve el certificado firmante, o `null` si no es válida. Si la firma trae solo `X509IssuerSerial` (sin el certificado), se verifica con `certificadoDelSobre`, el de la carátula. Comprobá que el certificado sea del emisor: la firma sola no lo prueba |
+| `FirmaDigital.VerificarFirma(string xmlFirmado, X509Certificate2? certificadoDelSobre = null)` | Verifica la firma de un CFE (por ejemplo, de un proveedor) y devuelve el certificado firmante, o `null` si no es válida. Si la firma trae solo `X509IssuerSerial` (sin el certificado), se verifica con `certificadoDelSobre`, el de la carátula. Comprobá que el certificado sea del emisor (`Rut.EsDelCertificado`): la firma sola no lo prueba |
 | `moneda.Codigo`, `moneda.EsValida` | Código ISO 4217 de la moneda y si está en la tabla de la DGI |
 | `Rut.EsValido(string? rut)` | 12 dígitos y dígito verificador (módulo 11) correcto |
+| `Rut.EsDelCertificado(X509Certificate2 certificado, string? rut)` | Si el sujeto del certificado tiene `serialNumber=RUC` más el RUT (válido), como los de persona jurídica de la UCE. No valida la cadena de confianza |
 | `Ci.EsValida(string? ci)` | Cédula de 6 a 8 dígitos con dígito verificador (módulo 10) correcto |
 | `HoraUruguay.Hoy(TimeProvider? reloj = null)` / `Ahora(reloj)`, `HoraUruguay.Offset` | Fecha y hora de Uruguay (UTC−03:00): usalas en lugar de `DateTime.Today` / `Now` |
 | `TipoCfeExtensions` | `tipo.Familia()` (`FamiliaCfe`), `EsNotaCorreccion()`, `EsNotaCredito()`, `EsContingencia()`, `EsCuentaAjena()`, `EsExportacion()`, `EsRemito()`, `RequiereReceptor()` |

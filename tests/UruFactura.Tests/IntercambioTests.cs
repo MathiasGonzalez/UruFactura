@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Xml;
 using UruFactura.Xml;
@@ -14,7 +15,7 @@ public class IntercambioTests
     /// <summary>RUT del cliente de los CFE de prueba (receptor electrónico).</summary>
     private const string RutReceptor = "214844360018";
 
-    private static readonly X509Certificate2 CertificadoReceptor = TestData.CertificadoAutofirmado();
+    private static readonly X509Certificate2 CertificadoReceptor = TestData.CertificadoAutofirmado(RutReceptor);
 
     /// <summary>El emisor de prueba, con CAE de e-Factura y de su nota de crédito.</summary>
     private static async Task<(UruFacturaClient Cliente, DgiStub Dgi)> Emisor()
@@ -27,12 +28,17 @@ public class IntercambioTests
     }
 
     /// <summary>El receptor: otra empresa (el cliente de las e-Facturas de prueba) con su propio certificado.</summary>
-    private static UruFacturaClient Receptor(string rut = RutReceptor, DgiStub? dgi = null) =>
+    private static UruFacturaClient Receptor(
+        string rut = RutReceptor, DgiStub? dgi = null, X509Certificate2? certificado = null, Func<X509Certificate2, string, bool>? esDelRut = null) =>
         (dgi ?? new DgiStub()).Cliente(config: TestData.Config() with
         {
             Emisor = TestData.Emisor() with { Rut = rut, RazonSocial = "Cliente S.A." },
-            Certificado = CertificadoReceptor,
+            Certificado = certificado ?? CertificadoReceptor,
+            CertificadoEsDelRut = esDelRut,
         });
+
+    /// <summary>Un certificado válido, pero de un RUT que no es el del emisor ni el del receptor de prueba.</summary>
+    private static readonly X509Certificate2 CertificadoAjeno = TestData.CertificadoAutofirmado("210000000012");
 
     private static async Task<CfeEmitido> FacturaEnviada(UruFacturaClient cliente, string? adenda = "Orden de compra: OC-123")
     {
@@ -375,6 +381,97 @@ public class IntercambioTests
 
         // El acuse es para el emisor del sobre: otro (aquí, el propio receptor) no lo acepta como suyo.
         Assert.Throws<UruFacturaException>(() => receptor.LeerAcuseReceptor(recibido.XmlAcuse));
+    }
+
+    // ------------------------------------------------------------------ certificado del RUT que envía
+
+    [Theory]
+    [InlineData("SERIALNUMBER=RUC219999820013", "219999820013", true)]
+    [InlineData("SERIALNUMBER=ruc219999820013", "219999820013", true)]
+    [InlineData("SERIALNUMBER=RUC219999820013", "214844360018", false)]
+    [InlineData("SERIALNUMBER=219999820013", "219999820013", false)] // sin el tipo de registro
+    [InlineData("SERIALNUMBER=BPS219999820013", "219999820013", false)]
+    [InlineData("SERIALNUMBER=DNI11111111", "219999820013", false)] // persona física
+    [InlineData("CN=RUC219999820013", "219999820013", false)] // el RUT en otro atributo
+    [InlineData("SERIALNUMBER=RUC219999820014", "219999820014", false)] // RUT inválido
+    public void EsDelCertificado_SoloConSerialNumberRucMasElRut(string sujeto, string rut, bool esperado)
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest(
+            $"CN=Prueba, C=UY, {sujeto}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificado = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+
+        Assert.Equal(esperado, Rut.EsDelCertificado(certificado, rut));
+    }
+
+    /// <summary>Un emisor de prueba (RUT 219999820013) que firma con el certificado de otro RUT.</summary>
+    private static async Task<UruFacturaClient> EmisorConCertificadoAjeno()
+    {
+        var cliente = new DgiStub().Cliente(config: TestData.Config() with { Certificado = CertificadoAjeno });
+        await cliente.RegistrarCaeAsync(TestData.Cae(TipoCfe.EFactura));
+        return cliente;
+    }
+
+    [Fact]
+    public async Task RecibirSobre_ConElCertificadoDeOtroRut_LoRechazaConS02()
+    {
+        using var emisor = await EmisorConCertificadoAjeno();
+        using var receptor = Receptor();
+        var sobre = await emisor.GenerarSobreReceptorAsync([await FacturaEnviada(emisor)]);
+
+        var recibido = await receptor.RecibirSobreAsync(sobre.Xml);
+
+        Assert.False(recibido.Recibido);
+        var motivo = Assert.Single(recibido.Motivos);
+        Assert.Equal("S02", motivo.Codigo);
+        Assert.Contains("certificado de la carátula", motivo.Detalle);
+        Assert.Empty(recibido.Comprobantes);
+        TestData.AssertValidoContraXsd(recibido.XmlAcuse);
+    }
+
+    [Fact]
+    public async Task RecibirSobre_ConOtraReglaDeCertificado_AceptaElQueEsaReglaReconoce()
+    {
+        using var emisor = await EmisorConCertificadoAjeno();
+        // Por ejemplo, un registro propio de los certificados de cada contraparte.
+        using var receptor = Receptor(esDelRut: (certificado, rut) => rut == "219999820013" && certificado.Thumbprint == CertificadoAjeno.Thumbprint);
+        var sobre = await emisor.GenerarSobreReceptorAsync([await FacturaEnviada(emisor)]);
+
+        var recibido = await receptor.RecibirSobreAsync(sobre.Xml);
+
+        Assert.True(recibido.Recibido, string.Join("; ", recibido.Motivos));
+    }
+
+    [Fact]
+    public async Task LeerAcuseYRespuestaDelReceptor_FirmadosConElCertificadoDeOtroRut_LanzanUruFacturaException()
+    {
+        var (emisor, sobre) = await SobreParaElReceptor();
+        using var _ = emisor;
+        using var receptor = Receptor(certificado: CertificadoAjeno);
+        var recibido = await receptor.RecibirSobreAsync(sobre.Xml);
+        Assert.True(recibido.Recibido, string.Join("; ", recibido.Motivos));
+        var respuesta = await receptor.ResponderCfesAsync(recibido);
+
+        var acuse = Assert.Throws<UruFacturaException>(() => emisor.LeerAcuseReceptor(recibido.XmlAcuse));
+        Assert.Contains("RUCReceptor", acuse.Message);
+        Assert.Throws<UruFacturaException>(() => emisor.LeerRespuestaReceptor(respuesta.Xml));
+    }
+
+    [Fact]
+    public async Task LeerNotificacionAnulacion_FirmadaConElCertificadoDeOtroRut_LanzaUruFacturaException()
+    {
+        var dgi = new DgiStub();
+        using var emisor = dgi.Cliente(config: TestData.Config() with { Certificado = CertificadoAjeno });
+        await emisor.RegistrarCaeAsync(TestData.Cae(TipoCfe.EFactura));
+        using var receptor = Receptor();
+        var factura = await emisor.EmitirAsync(TestData.CfeValido(TipoCfe.EFactura));
+        var acuse = await emisor.EnviarAsync(factura);
+        dgi.EstadoPorNumero[factura.Numero] = EstadoCfe.Rechazado;
+        await emisor.ConsultarEnvioAsync(acuse);
+        var notificacion = await emisor.GenerarNotificacionAnulacionAsync([factura]);
+
+        var ex = Assert.Throws<UruFacturaException>(() => receptor.LeerNotificacionAnulacion(notificacion.Xml));
+        Assert.Contains("RUCEmisor", ex.Message);
     }
 
     // ------------------------------------------------------------------ anulación por rechazo de la DGI

@@ -61,6 +61,7 @@ Se requiere uno de los dos. Un archivo inexistente, una contraseña incorrecta o
 | `Timeout` | `TimeSpan` | 30 s | Timeout de las llamadas a la DGI (con un `HttpClient` propio se usa el de ese cliente) |
 | `OmitirValidacionSsl` | `bool` | `false` | Deshabilita la validación TLS del servidor. Solo en Homologación con una CA no reconocida: en Producción la configuración no es válida. No aplica a un `HttpClient` propio |
 | `UnidadIndexada` | `IReadOnlyDictionary<int, decimal>` | vacío | UI al 31/12 de cada año (`{ [2025] = 6.3m }`; se agrega una por año). La del año anterior a cada comprobante fija el tope de 5.000 UI de los e-Tickets: por encima hay que identificar al receptor y enviarlos a la DGI, y el reporte diario informa cuántos lo superaron. **Obligatoria en Producción** (si falta el año, fallan la emisión de e-Tickets y de compra de moneda extranjera, y el reporte diario). Años de 2010 a 2049 |
+| `CertificadoEsDelRut` | `Func<X509Certificate2, string, bool>?` | `Rut.EsDelCertificado` | Intercambio: decide si el certificado que firma un sobre, acuse o anulación es del RUT que lo envía. Por defecto, sujeto con `serialNumber=RUC` más el RUT (certificados de persona jurídica de la UCE). Reemplazalo para contrapartes identificadas por BPS, DGR o cédula, o para validar además la cadena contra la raíz de la ACRN |
 
 | Ambiente | Servicios |
 |----------|-----------|

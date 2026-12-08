@@ -411,7 +411,7 @@ public sealed class UruFacturaClient : IUruFacturaClient
     {
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(xml);
-        return Intercambio.LeerAcuseSobre(xml, _config.Emisor.Rut);
+        return Intercambio.LeerAcuseSobre(xml, _config.Emisor.Rut, _config.CertificadoEsDelRutEfectivo);
     }
 
     /// <inheritdoc />
@@ -419,7 +419,7 @@ public sealed class UruFacturaClient : IUruFacturaClient
     {
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(xml);
-        return Intercambio.LeerRespuestaCfes(xml, _config.Emisor.Rut);
+        return Intercambio.LeerRespuestaCfes(xml, _config.Emisor.Rut, _config.CertificadoEsDelRutEfectivo);
     }
 
     /// <inheritdoc />
@@ -455,7 +455,7 @@ public sealed class UruFacturaClient : IUruFacturaClient
         ArgumentException.ThrowIfNullOrWhiteSpace(xml);
 
         var recibido = _reloj.GetUtcNow();
-        var sobre = Intercambio.LeerSobre(xml, _config.Emisor.Rut);
+        var sobre = Intercambio.LeerSobre(xml, _config.Emisor.Rut, _config.CertificadoEsDelRutEfectivo);
         // El número de la respuesta es también el que se le asigna al sobre (IDReceptor).
         var id = await _store.ReservarIdEnvioAsync(cancellationToken);
         var (acuse, _) = FirmaDigital.Firmar(
@@ -528,7 +528,7 @@ public sealed class UruFacturaClient : IUruFacturaClient
     {
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(xml);
-        return Intercambio.LeerNotificacionAnulacion(xml, _config.Emisor.Rut);
+        return Intercambio.LeerNotificacionAnulacion(xml, _config.Emisor.Rut, _config.CertificadoEsDelRutEfectivo);
     }
 
     /// <inheritdoc />

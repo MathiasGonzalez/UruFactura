@@ -180,11 +180,11 @@ internal static class TestData
     internal static string Sobre(params CfeEmitido[] cfes) =>
         CfeSobre.Generar("219999820013", 1, DateTimeOffset.UtcNow, Certificado.RawData, [.. cfes.Select(c => c.Xml)]);
 
-    /// <summary>Certificado autofirmado RSA con clave privada (solo para tests).</summary>
-    internal static X509Certificate2 CertificadoAutofirmado()
+    /// <summary>Certificado autofirmado RSA con clave privada del <paramref name="rut"/>, con el sujeto de persona jurídica de la UCE (solo para tests).</summary>
+    internal static X509Certificate2 CertificadoAutofirmado(string rut = "219999820013")
     {
         using var rsa = RSA.Create(2048);
-        var request = new CertificateRequest("CN=UruFacturaTest", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var request = new CertificateRequest($"CN=UruFacturaTest, O=UruFacturaTest, C=UY, SERIALNUMBER=RUC{rut}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         // Vigente en la fecha de los tests (TestData.Dia) y hoy: el receptor de un sobre controla la vigencia en la fecha del sobre.
         using var cert = request.CreateSelfSigned(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), DateTimeOffset.UtcNow.AddYears(1));
 

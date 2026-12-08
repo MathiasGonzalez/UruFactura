@@ -81,7 +81,7 @@ var config = new UruFacturaConfig
     // UrlEnvio     = "https://…/ws_efactura",
     // UrlConsultas = "https://…/ws_consultas",
     // Otras opciones: AlgoritmoFirma (Sha256 por defecto), Timeout (30 s),
-    // OmitirValidacionSsl (solo en Homologación).
+    // OmitirValidacionSsl (solo en Homologación), CertificadoEsDelRut (intercambio).
 };
 
 // Valida la configuración y carga el certificado. En Producción se indica además el almacenamiento
@@ -373,10 +373,28 @@ RespuestaCfes respuestaCfes = await client.ResponderCfesAsync(recibido, new Dict
 IReadOnlyList<CfeAnulado> anulados = client.LeerNotificacionAnulacion(xmlAnulacion);
 ```
 
-Los acuses y la comunicación de anulación van firmados, y al leer los de otro emisor se verifica su firma y
-que sean para el propio RUT (quien recibe debe además comprobar, si lo necesita, que el certificado firmante
-sea del otro emisor: `FirmaDigital.VerificarFirma(xml)` devuelve el certificado con que se firmó un XML, o
-`null` si la firma no es válida). Detectar sobres repetidos (mismo RUT emisor y número) le corresponde a la
+Los acuses y la comunicación de anulación van firmados, y al leer los de otro emisor se verifica su firma, que
+sean para el propio RUT y que el certificado firmante sea del RUT que los envía: el `RUCReceptor` en el
+`ACKSobre` y el `ACKCFE`, el `RUCEmisor` en la anulación (si no, `UruFacturaException`). Al recibir un sobre, un
+certificado de la carátula que no es del `RUCEmisor` lo rechaza con `S02`.
+
+Un certificado es del RUT si su sujeto tiene `serialNumber` (OID 2.5.4.5) igual a `RUC` más el RUT
+(`serialNumber=RUC210000000012`), como pide la política de certificación de persona jurídica de la UCE
+(`Rut.EsDelCertificado`). Si una contraparte firma con un certificado identificado de otra forma (por su número de
+BPS o de DGR, o uno de persona física con su cédula), o para validar además la cadena de confianza contra la raíz de
+la ACRN, reemplazá la regla con `UruFacturaConfig.CertificadoEsDelRut`:
+
+```csharp
+var config = new UruFacturaConfig
+{
+    // …
+    CertificadoEsDelRut = (certificado, rut) =>
+        Rut.EsDelCertificado(certificado, rut) || misCertificados.EsDe(rut, certificado.Thumbprint),
+};
+```
+
+La librería no valida la cadena del certificado: sin una regla propia, un certificado autofirmado con el
+`serialNumber` de otro RUT se acepta. Detectar sobres repetidos (mismo RUT emisor y número) le corresponde a la
 aplicación, que es la que los conserva.
 
 ### 8. Validaciones locales
@@ -499,7 +517,7 @@ la configuración. Para tests o un transporte propio, `dgiClient:` acepta un `ID
 
 | Excepción | Cuándo |
 |-----------|--------|
-| `UruFacturaException` | Base de todas; configuración inválida, Producción sin almacenamiento o sin la `UnidadIndexada` del año anterior al comprobante, sobre con más de 250 CFE, de 2 MB o con un CFE repetido, CFE que no se pueden enviar juntos a un receptor, reporte diario de una fecha futura, con `secEnvio` fuera de 1-99 o sin todos los CFE de la fecha en el almacenamiento, sobre recibido que no es XML, mensaje de intercambio con firma inválida o que no es para este RUT |
+| `UruFacturaException` | Base de todas; configuración inválida, Producción sin almacenamiento o sin la `UnidadIndexada` del año anterior al comprobante, sobre con más de 250 CFE, de 2 MB o con un CFE repetido, CFE que no se pueden enviar juntos a un receptor, reporte diario de una fecha futura, con `secEnvio` fuera de 1-99 o sin todos los CFE de la fecha en el almacenamiento, sobre recibido que no es XML, mensaje de intercambio con firma inválida, que no es para este RUT o firmado con un certificado que no es del RUT que lo envía |
 | `CfeValidationException` | El CFE no es válido, incluidas las reglas del CAE especial (`Errores`: campo y motivo de cada uno); no se consumió ningún número |
 | `CfeDuplicadoException` | Ya se emitió un CFE del mismo tipo con el mismo `NroInterno` (`Existente`) |
 | `CaeException` | CAE inválido o superpuesto con otro al registrarlo, CAE que no está registrado o ya numeró al eliminarlo, o no hay CAE vigente con números para el tipo |
