@@ -277,7 +277,7 @@ public class ValidacionContraXsdTests
                 Mandante = tipo.EsCuentaAjena() && !(secreto && Uno(2)) || compra == CompraMonedaExtranjera.ReventaPorCuentaAjena || Raro()
                     ? Mandante(compra == CompraMonedaExtranjera.ReventaPorCuentaAjena)
                     : null,
-                IndTraslado = remito ? (Raro() ? (IndTraslado)9 : (IndTraslado)rnd.Next(1, 7)) : null,
+                IndTraslado = remito ? (Raro() ? (IndTraslado)9 : (IndTraslado)rnd.Next(1, 3)) : null,
                 Propietario = remito && Uno(4) || Raro() ? Propietario() : null,
                 ClausulaVenta = exportacion ? (Raro() ? "FOB1" : De("FOB", "CIF", "N/A", "EXW")) : null,
                 ModalidadVenta = exportacion ? (Raro() ? 80 : De(1, 2, 3, 4, 90, 91, 99))

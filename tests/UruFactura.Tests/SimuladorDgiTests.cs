@@ -207,7 +207,7 @@ public sealed class SimuladorDgiCfeTests(SimuladorDgi sim) : IClassFixture<Simul
         },
         ["e-Remito"] = new Cfe(TipoCfe.ERemito)
         {
-            IndTraslado = IndTraslado.TrasladoPropio,
+            IndTraslado = IndTraslado.TrasladoInterno,
             Receptor = new Receptor { Documento = "214844360018", RazonSocial = "Depósito S.A.", Direccion = "Ruta 1 km 20", Ciudad = "Ciudad del Plata" },
             Detalle = [new LineaDetalle { NombreItem = "Cajas", Cantidad = 50 }],
         },

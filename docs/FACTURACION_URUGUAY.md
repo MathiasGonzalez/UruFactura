@@ -199,8 +199,7 @@ var nc = await client.EmitirAsync(new Cfe(TipoCfe.NotaCreditoETicket)
 // cualquier documento): en un traslado entre depósitos propios, la misma empresa con el domicilio de destino.
 var remito = await client.EmitirAsync(new Cfe(TipoCfe.ERemito)
 {
-    IndTraslado = IndTraslado.TrasladoPropio,  // obligatorio; se informa como TipoTraslado 2 (traslado interno)
-                                               // (TrasladoPorVenta se informa como 1 = venta)
+    IndTraslado = IndTraslado.TrasladoInterno,  // obligatorio: Venta (1) o TrasladoInterno (2)
     Receptor = new Receptor { Documento = "219999820013", RazonSocial = "Mi Empresa S.A.", Direccion = "Ruta 101 km 25", Ciudad = "Canelones" },
     Detalle = [new LineaDetalle { NombreItem = "Cajas producto X", Cantidad = 50 }],
 });

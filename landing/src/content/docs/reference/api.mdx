@@ -110,7 +110,7 @@ public sealed record Cfe(TipoCfe Tipo)
 | `Emisor` | `Emisor?` | Reemplaza al de la configuración (mismo RUT), p. ej. otra sucursal |
 | `Receptor` | `Receptor?` | Obligatorio (salvo con secreto profesional) en e-Factura, exportación, e-Remito, e-Resguardo y e-Boleta (el vendedor); en el e-Ticket, sobre el tope o con retenciones |
 | `Mandante` | `Mandante?` | Obligatorio en venta por cuenta ajena (salvo con secreto profesional) y en la compra de moneda extranjera por cuenta ajena |
-| `IndTraslado` | `IndTraslado?` | Obligatorio en e-Remito y e-Remito de exportación (`TrasladoPorVenta` se informa como 1; el resto, como 2 = traslado interno) |
+| `IndTraslado` | `IndTraslado?` | Obligatorio en e-Remito y e-Remito de exportación: `Venta` (1) o `TrasladoInterno` (2), el código `TipoTraslado` de la DGI |
 | `Propietario` | `Propietario?` | e-Remitos de bienes de terceros (`TipoDocumento`, `CodigoPais`, `Documento`, `Nombre`) |
 | `ClausulaVenta`, `ModalidadVenta`, `ViaTransporte` | `string?`, `int?`, `int?` | Datos de exportación; `ModalidadVenta` 90 también en e-Facturas y e-Tickets, y 80 (Tax Free) en e-Tickets |
 | `FormaPago` | `FormaPago` | `Contado` (default) o `Credito` |
@@ -330,7 +330,7 @@ Los rechazos de la DGI van en el resultado; los errores de comunicación (red, t
 | `EstadoSobre` | `Recibido` (`AS`), `Rechazado` (`BS`), `ArchivoRechazado` (`BA`) |
 | `EstadoReporte` | `Recibido` (`AR`), `Rechazado` (`BR`), `ArchivoRechazado` (`BA`) |
 | `FormaPago` | `Contado` (1), `Credito` (2) |
-| `IndTraslado` | `TrasladoPropio` (1), `TrasladoEnComision` (2), `Devolucion` (3), `TrasladoPorVenta` (4), `TrasladoEnConsignacion` (5), `TrasladoPorExposicion` (6) |
+| `IndTraslado` | `Venta` (1), `TrasladoInterno` (2) |
 | `TipoMovimientoGlobal` | `Descuento`, `Recargo` |
 | `AlgoritmoFirma` | `Sha256` (default), `Sha1` |
 | `Ambiente` | `Homologacion`, `Produccion` |
