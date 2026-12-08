@@ -91,6 +91,6 @@ PasswordCertificado = "mi_password_en_texto_plano"
 | `System.Security.Cryptography.Xml` | Firma XML (XML Signature / WS-Security), en `UruFactura` |
 | `FluentReport`, `SkiaSharp` | Generación de los PDF, en `UruFactura.Pdf` |
 | `ZXing.Net` | Código QR del PDF, en `UruFactura.Pdf` |
-| `Microsoft.EntityFrameworkCore` | Almacenamiento en base de datos, en `UruFactura.EntityFrameworkCore` |
+| `Microsoft.EntityFrameworkCore.Relational` | Almacenamiento en base de datos, en `UruFactura.EntityFrameworkCore` |
 
 Mantené estas dependencias actualizadas; UruFactura sigue las actualizaciones de parches de seguridad de .NET 10.

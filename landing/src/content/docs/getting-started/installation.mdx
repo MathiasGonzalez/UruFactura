@@ -52,7 +52,7 @@ Los paquetes de EF Core no traen proveedor: agregá el de tu base (`Npgsql.Entit
 
 <Steps>
 
-1. **Importar el namespace** — todo lo público está en uno solo:
+1. **Importar el namespace** — todo lo público de `UruFactura` y `UruFactura.Pdf` está en uno solo (el almacenamiento de EF Core, en `UruFactura.EntityFrameworkCore`):
 
    ```csharp
    using UruFactura;
@@ -111,6 +111,10 @@ El cliente es thread-safe: registralo como singleton. En producción, con el alm
 
 ```csharp
 // Program.cs
+using Microsoft.EntityFrameworkCore;
+using UruFactura;
+using UruFactura.EntityFrameworkCore;
+
 var config = builder.Configuration.GetSection("UruFactura").Get<UruFacturaConfig>()!;
 
 builder.Services.AddDbContextFactory<UruFacturaDbContext>(o => o.UseNpgsql(connectionString));

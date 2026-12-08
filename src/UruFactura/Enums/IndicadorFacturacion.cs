@@ -45,7 +45,10 @@ public enum IndicadorFacturacion
     /// </summary>
     AnulacionResguardo = 9,
 
-    /// <summary>Exportación y asimiladas (10). Es el indicador de toda línea de los tipos de exportación.</summary>
+    /// <summary>
+    /// Exportación y asimiladas (10): va a <c>MntExpoyAsim</c>. En la e-Factura de exportación lo informan todas las
+    /// líneas salvo las de los indicadores 5, 6 y 7.
+    /// </summary>
     ExportacionYAsimiladas = 10,
 
     /// <summary>Impuesto percibido (11).</summary>

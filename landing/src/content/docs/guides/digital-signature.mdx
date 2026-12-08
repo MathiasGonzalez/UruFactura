@@ -103,6 +103,8 @@ if (!firmante.Subject.Contains(rutEmisor))
 
 Comprueba que haya exactamente una firma, hija directa de la raíz, que referencie el documento completo, que incluya el certificado y que sea criptográficamente válida con él. Devuelve ese certificado, o `null` si algo falla.
 
+Si la firma no trae el certificado sino solo su emisor y número de serie (`X509IssuerSerial`), pasá el certificado de la carátula del sobre: `FirmaDigital.VerificarFirma(xmlFirmado, certificadoDelSobre)`. Se usa solo si el número de serie coincide.
+
 ---
 
 ## Gestión segura del certificado

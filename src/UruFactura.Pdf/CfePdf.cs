@@ -27,7 +27,7 @@ public static class CfePdf
         ArgumentNullException.ThrowIfNull(cfe);
         try
         {
-            return GenerarDocumentoA4(cfe, GenerarQr(cfe));
+            return GenerarDocumentoA4(cfe, Qr(cfe));
         }
         catch (Exception ex) when (ex is not PdfGenerationException)
         {
@@ -42,7 +42,7 @@ public static class CfePdf
         ArgumentNullException.ThrowIfNull(cfe);
         try
         {
-            return GenerarDocumentoTermico(cfe, GenerarQr(cfe));
+            return GenerarDocumentoTermico(cfe, Qr(cfe));
         }
         catch (Exception ex) when (ex is not PdfGenerationException)
         {
@@ -51,9 +51,22 @@ public static class CfePdf
     }
 
     /// <summary>Genera la imagen PNG del código QR del CFE (contenido: <see cref="CfeEmitido.UrlQr"/>).</summary>
+    /// <exception cref="PdfGenerationException">Si falla la generación.</exception>
     public static byte[] GenerarQr(CfeEmitido cfe)
     {
         ArgumentNullException.ThrowIfNull(cfe);
+        try
+        {
+            return Qr(cfe);
+        }
+        catch (Exception ex) when (ex is not PdfGenerationException)
+        {
+            throw new PdfGenerationException("Error al generar el QR del CFE.", ex);
+        }
+    }
+
+    private static byte[] Qr(CfeEmitido cfe)
+    {
         var writer = new BarcodeWriterPixelData
         {
             Format = BarcodeFormat.QR_CODE,

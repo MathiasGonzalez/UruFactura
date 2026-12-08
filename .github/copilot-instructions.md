@@ -25,8 +25,8 @@ Sigue el runbook en [`docs/NORMATIVA_DGI_UPDATE.md`](docs/NORMATIVA_DGI_UPDATE.m
 - **Indicadores de facturación:** `IndicadorFacturacion` (el valor es el código de la DGI) decide en qué total va cada línea y cada descuento/recargo (`Cfe.CalcularTotales`, `Cfe.IndicadorInformado`). El total a pagar (`MntPagar`) suma el monto no facturable y es el monto del QR.
 - **Reporte diario:** resume los CFE por fecha de firma en Uruguay (`CfeEmitido.FechaReporte`), en pesos, con los rechazados por la DGI como anulados (`CfeEmitido.AnuladoPorRechazo`). Formatos: reporte v13.2, mensajes de respuesta v19, sobre v05.
 - **Intercambio entre emisores:** `Xml/Intercambio.cs` (controles y acuses del receptor, anulación) y `Xml/CfeSobre.cs` (sobres); la adenda nunca va a la DGI.
-- **API pública mínima:** todo lo público va en el namespace `UruFactura`. El XML, la firma, el sobre, el reporte y el cliente SOAP son internos; las costuras públicas son `IUruFacturaClient`, `IUruFacturaStore` e `IDgiClient`. Clases `sealed`, sin métodos `virtual`.
-- **XML builder:** `CfeXml.cs` usa `XmlWriter` (no interpolación de strings) para evitar vulnerabilidades XSS.
+- **API pública mínima:** todo lo público va en el namespace `UruFactura`. El XML, la firma, el sobre, el reporte y el cliente SOAP son internos (de la firma solo es pública `FirmaDigital.VerificarFirma`, para verificar CFE de terceros); las costuras públicas son `IUruFacturaClient`, `IUruFacturaStore` e `IDgiClient`. Clases `sealed`, sin métodos `virtual`.
+- **XML builder:** `CfeXml.cs` usa `XmlWriter` (no interpolación de strings) para evitar inyección en el XML.
 - **Serialización XML:** usar `MemoryStream` + `UTF8Encoding(false)` (sin BOM). No usar `StringBuilder` para la salida XML.
 - **Fechas fiscales:** usar `HoraUruguay.Hoy()` / `HoraUruguay.Ahora()` (con el `TimeProvider` del cliente), nunca `DateTime.Today` ni `DateTime.Now` (los servidores suelen estar en UTC).
 - **Paquetes:** `UruFactura` (core, sin dependencias de terceros), `UruFactura.Pdf` (FluentReport/SkiaSharp/ZXing) y `UruFactura.EntityFrameworkCore`. El core no debe depender de librerías de PDF.

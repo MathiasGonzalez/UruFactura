@@ -134,4 +134,16 @@ public class UruFacturaConfigTests
     [Fact]
     public void UnidadIndexadaNoPositiva_TieneError() =>
         Assert.Contains((TestData.Config() with { UnidadIndexada = new Dictionary<int, decimal> { [2025] = 0 } }).Validar(), e => e.Contains("UnidadIndexada"));
+
+    [Theory]
+    [InlineData(2009, false)]
+    [InlineData(2010, true)]
+    [InlineData(2049, true)]
+    [InlineData(2050, false)]
+    public void UnidadIndexada_AdmiteLosAniosAnterioresAlRangoDeLosCfe(int anio, bool valido)
+    {
+        var errores = (TestData.Config() with { UnidadIndexada = new Dictionary<int, decimal> { [anio] = 6.4m } }).Validar();
+
+        Assert.Equal(valido, !errores.Any(e => e.Contains("UnidadIndexada")));
+    }
 }

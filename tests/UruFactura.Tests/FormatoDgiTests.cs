@@ -624,6 +624,20 @@ public class FormatoDgiTests
         }));
     }
 
+    [Theory]
+    [InlineData("GTIN8", "96385074", true)]
+    [InlineData("GTIN8", "96385075", false)]
+    [InlineData("GTIN12", "036000291452", true)]
+    [InlineData("GTIN12", "036000291453", false)]
+    [InlineData("GTIN14", "00012345600012", true)]
+    [InlineData("GTIN14", "00012345600013", false)]
+    [InlineData("GTIN14", "0001234560001", false)]
+    public void CodigoGtin_ValidaElLargoYElDigitoVerificadorDeCadaTipo(string tipo, string codigo, bool valido) =>
+        Assert.Equal(valido, !TestData.Campos(TestData.CfeValido() with
+        {
+            Detalle = [TestData.Linea() with { Codigos = [new CodigoItem { Tipo = tipo, Codigo = codigo }] }],
+        }).Contains("Detalle[0].Codigos[0].Codigo"));
+
     [Fact]
     public void EFactura_AdmiteHasta200Lineas() =>
         Assert.Contains("Detalle", TestData.Campos(TestData.CfeValido(TipoCfe.EFactura) with { Detalle = [.. Enumerable.Repeat(TestData.Linea(), 201)] }));

@@ -283,13 +283,20 @@ public class UruFacturaClientTests
     {
         var (client, _, _) = await ClienteConCae();
         using var _ = client;
-        var detalle = new List<LineaDetalle> { TestData.Linea() };
+        var subdescuentos = new List<DistribucionAjuste> { new() { Valor = 10m } };
+        var detalle = new List<LineaDetalle> { TestData.Linea() with { DescuentoMonto = 10m, Subdescuentos = subdescuentos } };
+        var subtotales = new List<SubtotalInformativo> { new() { Glosa = "Servicios", Valor = 190m } };
 
-        var emitido = await client.EmitirAsync(TestData.CfeValido() with { Detalle = detalle });
+        var emitido = await client.EmitirAsync(TestData.CfeValido() with { Detalle = detalle, SubtotalesInformativos = subtotales });
         detalle[0] = TestData.Linea(precio: 999m);
         detalle.Add(TestData.Linea());
+        subdescuentos.Add(new DistribucionAjuste { Valor = 5m });
+        subtotales.Clear();
 
-        Assert.Equal(100m, Assert.Single(emitido.Documento.Detalle).PrecioUnitario);
+        var linea = Assert.Single(emitido.Documento.Detalle);
+        Assert.Equal(100m, linea.PrecioUnitario);
+        Assert.Single(linea.Subdescuentos);
+        Assert.Single(emitido.Documento.SubtotalesInformativos);
         Assert.Equal(emitido.Totales, emitido.Documento.CalcularTotales());
     }
 
@@ -334,6 +341,24 @@ public class UruFacturaClientTests
         var nuevo = await client.EmitirAsync(cfe);
 
         Assert.Equal(2, nuevo.Numero);
+    }
+
+    [Fact]
+    public async Task Emitir_MismoNroInternoDeUnCfeRechazadoPorE02_LanzaCfeDuplicado()
+    {
+        // E02: la DGI ya lo tiene registrado (un reenvío), así que el CFE es válido y no se emite otro.
+        var (client, dgi, _) = await ClienteConCae();
+        using var _ = client;
+        var cfe = TestData.CfeValido() with { NroInterno = "PEDIDO-7" };
+        var emitido = await client.EmitirAsync(cfe);
+        dgi.EstadoPorNumero[emitido.Numero] = EstadoCfe.Rechazado;
+        dgi.MotivosPorNumero[emitido.Numero] = ["E02 Ya existe en los registros"];
+        await client.ConsultarEnvioAsync(await client.EnviarAsync(emitido));
+
+        var ex = await Assert.ThrowsAsync<CfeDuplicadoException>(() => client.EmitirAsync(cfe));
+
+        Assert.Same(emitido, ex.Existente);
+        Assert.False(emitido.AnuladoPorRechazo);
     }
 
     [Fact]
@@ -385,6 +410,35 @@ public class UruFacturaClientTests
         using var client = new DgiStub().Cliente(config: TestData.Config() with { UnidadIndexada = new Dictionary<int, decimal> { [2025] = 0.01m } }); // tope: 50 pesos
 
         Assert.Contains(client.Validar(TestData.CfeValido()), e => e.Mensaje.Contains("tope"));
+    }
+
+    [Fact]
+    public void Validar_ProduccionSinLaUIDelAnio_NoAfectaALosTiposSinTope()
+    {
+        using var client = new UruFacturaClient(
+            Produccion() with { UnidadIndexada = new Dictionary<int, decimal> { [2020] = 5m } }, new InMemoryStore(), dgiClient: new DgiStub(),
+            reloj: TestData.Reloj);
+
+        Assert.Empty(client.Validar(TestData.CfeValido(TipoCfe.EFactura)));
+        Assert.Throws<UruFacturaException>(() => client.Validar(TestData.CfeValido()));
+    }
+
+    [Fact]
+    public void Validar_ProduccionConFechaFueraDeRango_DevuelveElErrorDeLaFecha()
+    {
+        // Sin la UI de 2030: la fecha es un error del CFE, no de la configuración.
+        using var client = new UruFacturaClient(Produccion(), new InMemoryStore(), dgiClient: new DgiStub(), reloj: TestData.Reloj);
+
+        Assert.Contains(client.Validar(TestData.CfeValido() with { FechaEmision = new DateOnly(2031, 1, 1) }),
+            e => e.Campo == "FechaEmision");
+    }
+
+    [Fact]
+    public void Validar_ClienteLiberado_LanzaObjectDisposedException()
+    {
+        var client = new DgiStub().Cliente();
+        client.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => client.Validar(TestData.CfeValido()));
     }
 
     [Fact]
@@ -473,6 +527,53 @@ public class UruFacturaClientTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.EnviarAsync(emitido));
         Assert.True(emitido.AceptadoPorDgi);
+    }
+
+    [Fact]
+    public async Task ConsultarCfe_ConElMismoEstado_ConservaLosMotivosDelEnvio()
+    {
+        // La consulta de un CFE no trae motivos: un rechazo por E09 sigue fuera del reporte.
+        var (client, dgi, _) = await ClienteConCae();
+        using var _ = client;
+        var emitido = await client.EmitirAsync(TestData.CfeValido());
+        dgi.EstadoPorNumero[emitido.Numero] = EstadoCfe.Rechazado;
+        dgi.MotivosPorNumero[emitido.Numero] = ["E09 No corresponde al CAE"];
+        await client.ConsultarEnvioAsync(await client.EnviarAsync(emitido));
+
+        await client.ConsultarCfeAsync(emitido);
+
+        Assert.StartsWith("E09", emitido.MensajeDgi);
+        Assert.False(emitido.AnuladoPorRechazo);
+    }
+
+    [Fact]
+    public async Task ConsultarCfe_ConOtroEstado_DescartaLosMotivosAnteriores()
+    {
+        var (client, dgi, _) = await ClienteConCae();
+        using var _ = client;
+        var emitido = await client.EmitirAsync(TestData.CfeValido());
+        dgi.EstadoPorNumero[emitido.Numero] = EstadoCfe.Rechazado;
+        await client.ConsultarEnvioAsync(await client.EnviarAsync(emitido));
+        dgi.EstadoPorNumero[emitido.Numero] = EstadoCfe.Aceptado;
+
+        await client.ConsultarCfeAsync(emitido);
+
+        Assert.True(emitido.AceptadoPorDgi);
+        Assert.Null(emitido.MensajeDgi);
+    }
+
+    [Fact]
+    public async Task ConsultarCfe_ConEstado_LoDaPorEnviado()
+    {
+        // Tras un envío que terminó en error de comunicación, la consulta confirma que la DGI lo recibió.
+        var (client, _, _) = await ClienteConCae(TipoCfe.EFactura);
+        using var _ = client;
+        var factura = await client.EmitirAsync(TestData.CfeValido(TipoCfe.EFactura));
+
+        await client.ConsultarCfeAsync(factura);
+
+        Assert.True(factura.Enviado);
+        Assert.Equal(TestData.CfeValido(TipoCfe.EFactura).Receptor!.Documento, (await client.GenerarSobreReceptorAsync([factura])).RutReceptor);
     }
 
     [Fact]

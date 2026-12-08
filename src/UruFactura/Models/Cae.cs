@@ -86,8 +86,8 @@ public sealed record Cae
             yield return $"El tipo de CFE {(int)TipoCfe} no está soportado.";
         if (!Validacion.EsSerie(Serie))
             yield return "La serie debe ser una letra, dos letras o un dígito 1-9 seguido de una letra (ej: \"A\", \"AB\", \"1A\").";
-        if (RangoDesde is < 1 or > 9_999_999 || RangoHasta is < 1 or > 9_999_999 || RangoDesde > RangoHasta)
-            yield return "El rango autorizado debe estar entre 1 y 9999999, con RangoDesde ≤ RangoHasta.";
+        if (RangoDesde is < 1 or > Validacion.NumeroCfeMaximo || RangoHasta is < 1 or > Validacion.NumeroCfeMaximo || RangoDesde > RangoHasta)
+            yield return $"El rango autorizado debe estar entre 1 y {Validacion.NumeroCfeMaximo}, con RangoDesde ≤ RangoHasta.";
         if (FechaVencimiento == default)
             yield return "FechaVencimiento es obligatoria.";
         if (UltimoNroUsado < 0 || UltimoNroUsado > RangoHasta)

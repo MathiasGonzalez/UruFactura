@@ -22,7 +22,9 @@ public UruFacturaClient(
     TimeProvider? reloj = null)          // reloj de las fechas fiscales
 ```
 
-Valida la configuración (`UruFacturaException`, también si falta el almacenamiento en Producción) y carga el certificado (`FirmaDigitalException`). Con un `httpClient` propio, su handler debe tener el certificado de cliente TLS y la validación del servidor configurados; no se combina con `dgiClient`.
+Valida la configuración (`UruFacturaException`, también si falta el almacenamiento en Producción) y carga el certificado (`FirmaDigitalException`). Con un `httpClient` propio, su handler debe tener el certificado de cliente TLS y la validación del servidor configurados, y se usa su `Timeout` (tiene que ser finito: `ArgumentException`) en lugar de `UruFacturaConfig.Timeout` y `OmitirValidacionSsl`; no se combina con `dgiClient` (`ArgumentException`).
+
+El cliente es `IDisposable`: `Dispose()` libera el certificado que cargó de `RutaCertificado` y el `HttpClient` que creó, no los que le pasaste.
 
 ### Métodos
 
@@ -32,19 +34,19 @@ Valida la configuración (`UruFacturaException`, también si falta el almacenami
 | `Task EliminarCaeAsync(Cae cae, CancellationToken ct = default)` | Quita un CAE registrado por error que todavía no numeró ningún CFE (`CaeException` si no existe o ya se usó) |
 | `Task<IReadOnlyList<Cae>> ObtenerCaesAsync(CancellationToken ct = default)` | Los CAE con su último número usado |
 | `Task<IReadOnlyList<string>> ObtenerAdvertenciasCaeAsync(int diasAlertaVencimiento = 7, decimal porcentajeAlertaUso = 80m, CancellationToken ct = default)` | CAE vencidos, agotados, por vencer o con el rango casi usado |
-| `IReadOnlyList<ErrorValidacion> Validar(Cfe cfe)` | Errores que impedirían emitir, con el campo de cada uno (vacía si es válido). No numera |
-| `Task<CfeEmitido> EmitirAsync(Cfe cfe, CancellationToken ct = default)` | Valida (`CfeValidationException`), toma el próximo número del CAE vigente (`CaeException` si no hay), genera el XML, lo firma y lo registra junto con el número en una operación atómica: si algo falla, no se consume ningún número. `CfeDuplicadoException` si ya se emitió uno del mismo tipo con el mismo `NroInterno`. No envía |
+| `IReadOnlyList<ErrorValidacion> Validar(Cfe cfe)` | Errores que impedirían emitir, con el campo de cada uno (vacía si es válido). No numera ni controla las reglas del CAE especial, que `EmitirAsync` aplica al elegir el CAE |
+| `Task<CfeEmitido> EmitirAsync(Cfe cfe, CancellationToken ct = default)` | Valida (`CfeValidationException`), toma el próximo número del CAE vigente (`CaeException` si no hay), genera el XML, lo firma y lo registra junto con el número en una operación atómica: si algo falla, no se consume ningún número. `CfeDuplicadoException` si ya se emitió uno del mismo tipo con el mismo `NroInterno` que no quedó anulado por un rechazo de la DGI. No envía |
 | `Task<AcuseSobre> EnviarAsync(CfeEmitido cfe, CancellationToken ct = default)` | Envía el CFE en un sobre `EnvioCFE`. El acuse indica si la DGI **recibió el sobre**. `InvalidOperationException` si el CFE ya fue recibido o tiene resultado (no se reenvía) |
-| `Task<AcuseSobre> EnviarAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken ct = default)` | De 1 a 250 CFE en un sobre |
+| `Task<AcuseSobre> EnviarAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken ct = default)` | De 1 a 250 CFE en un sobre (`UruFacturaException` si están fuera de ese rango o hay un CFE repetido) |
 | `Task<EstadoEnvio> ConsultarEnvioAsync(AcuseSobre acuse, CancellationToken ct = default)` | Resultado de cada comprobante del sobre (por tipo, serie y número o, si la DGI no los informa, por `Nro_ordinal`); actualiza su `EstadoDgi` y lo guarda. `InvalidOperationException` si el sobre no fue recibido |
 | `Task<EstadoComprobante> ConsultarCfeAsync(CfeEmitido cfe, CancellationToken ct = default)` | Estado de un CFE (servicio `ws_consultas`); actualiza su `EstadoDgi` y lo guarda |
-| `Task<AcuseReporte> EnviarReporteDiarioAsync(DateOnly fecha, int secEnvio = 1, CancellationToken ct = default)` | Reporte diario firmado (formato v13.2) con los CFE **firmados** en la fecha, tomados del almacenamiento: montos en pesos por fecha de comprobante y sucursal, rechazados por la DGI como anulados y, con `UnidadIndexada`, los e-Tickets sobre el tope. `secEnvio` 1 el primero; para corregir uno ya recibido, la secuencia anterior + 1 |
-| `Task<EmisorElectronico?> ConsultarEmisorElectronicoAsync(string rut, CancellationToken ct = default)` | Padrón de emisores electrónicos de la DGI: si el RUT es receptor electrónico, su correo y servicio web de intercambio |
-| `Task<SobreReceptor> GenerarSobreReceptorAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken ct = default)` | Sobre `EnvioCFE_entreEmpresas` para un receptor electrónico, con la adenda de cada CFE. Mismo receptor (RUT), sin CFC y, salvo e-Tickets, ya enviados a la DGI |
+| `Task<AcuseReporte> EnviarReporteDiarioAsync(DateOnly fecha, int secEnvio = 1, CancellationToken ct = default)` | Reporte diario firmado (formato v13.2) con los CFE **firmados** en la fecha, tomados del almacenamiento: montos en pesos por fecha de comprobante y sucursal, rechazados por la DGI como anulados y, con `UnidadIndexada`, los e-Tickets sobre el tope. `secEnvio` (1-99) 1 el primero; para corregir uno ya recibido, la secuencia anterior + 1. `UruFacturaException` si la fecha es futura, `secEnvio` está fuera de rango o el almacenamiento no tiene completos los CFE de la fecha |
+| `Task<EmisorElectronico?> ConsultarEmisorElectronicoAsync(string rut, CancellationToken ct = default)` | Padrón de emisores electrónicos de la DGI: si el RUT es receptor electrónico, su correo y servicio web de intercambio; `null` si no figura (`ArgumentException` si el RUT no es válido) |
+| `Task<SobreReceptor> GenerarSobreReceptorAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken ct = default)` | Sobre `EnvioCFE_entreEmpresas` para un receptor electrónico, con la adenda de cada CFE. Mismo receptor (RUT), sin CFC (`UruFacturaException`) y, salvo e-Tickets, ya enviados a la DGI (`InvalidOperationException`) |
 | `AcuseSobre LeerAcuseReceptor(string xml)` / `EstadoEnvio LeerRespuestaReceptor(string xml)` | Lee el `ACKSobre` y el `ACKCFE` de un receptor (firma verificada, dirigidos a este RUT) |
-| `Task<NotificacionAnulacion> GenerarNotificacionAnulacionAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken ct = default)` | Comunicación firmada al receptor de los CFE que la DGI rechazó (`CfeEmitido.AnuladoPorRechazo`) |
+| `Task<NotificacionAnulacion> GenerarNotificacionAnulacionAsync(IReadOnlyCollection<CfeEmitido> cfes, CancellationToken ct = default)` | Comunicación firmada al receptor de los CFE que la DGI rechazó (`CfeEmitido.AnuladoPorRechazo`; `InvalidOperationException` si alguno no lo está) |
 | `Task<SobreRecibido> RecibirSobreAsync(string xml, string? nombreArchivo = null, CancellationToken ct = default)` | Recibe un sobre de un proveedor: controles S01-S07 y de cada CFE (firma E04, formato E05, CAE E03/E07, repetidos E02) y el `ACKSobre` firmado para devolver |
-| `Task<RespuestaCfes> ResponderCfesAsync(SobreRecibido sobre, IReadOnlyDictionary<int, IReadOnlyList<MotivoRechazo>>? rechazos = null, CancellationToken ct = default)` | `ACKCFE` firmado: AE/BE por CFE con los rechazos de los controles y los comerciales (E20-E60) por `NroOrdinal` |
+| `Task<RespuestaCfes> ResponderCfesAsync(SobreRecibido sobre, IReadOnlyDictionary<int, IReadOnlyList<MotivoRechazo>>? rechazos = null, CancellationToken ct = default)` | `ACKCFE` firmado: AE/BE por CFE con los rechazos de los controles y los que indiques por `NroOrdinal` (`E02`-`E07`, `E10`-`E12` o los comerciales `E20`-`E60`, con glosa; si no, `ArgumentException`). `InvalidOperationException` si el sobre fue rechazado |
 | `IReadOnlyList<CfeAnulado> LeerNotificacionAnulacion(string xml)` | Lee la comunicación de anulación de un proveedor |
 | `Task<RespuestaIntercambio> EnviarIntercambioAsync(string url, OperacionIntercambio operacion, string xml, CancellationToken ct = default)` | Envía un mensaje al servicio web de intercambio de otro emisor (`ws_efactura_intercambio`, WS-Security) |
 
@@ -108,7 +110,7 @@ public sealed record Cfe(TipoCfe Tipo)
 | `Emisor` | `Emisor?` | Reemplaza al de la configuración (mismo RUT), p. ej. otra sucursal |
 | `Receptor` | `Receptor?` | Obligatorio (salvo con secreto profesional) en e-Factura, exportación, e-Remito, e-Resguardo y e-Boleta (el vendedor); en el e-Ticket, sobre el tope o con retenciones |
 | `Mandante` | `Mandante?` | Obligatorio en venta por cuenta ajena (salvo con secreto profesional) y en la compra de moneda extranjera por cuenta ajena |
-| `IndTraslado` | `IndTraslado?` | Obligatorio en e-Remito |
+| `IndTraslado` | `IndTraslado?` | Obligatorio en e-Remito y e-Remito de exportación: `Venta` (1) o `TrasladoInterno` (2), el código `TipoTraslado` de la DGI |
 | `Propietario` | `Propietario?` | e-Remitos de bienes de terceros (`TipoDocumento`, `CodigoPais`, `Documento`, `Nombre`) |
 | `ClausulaVenta`, `ModalidadVenta`, `ViaTransporte` | `string?`, `int?`, `int?` | Datos de exportación; `ModalidadVenta` 90 también en e-Facturas y e-Tickets, y 80 (Tax Free) en e-Tickets |
 | `FormaPago` | `FormaPago` | `Contado` (default) o `Credito` |
@@ -118,7 +120,7 @@ public sealed record Cfe(TipoCfe Tipo)
 | `PagoCuentaTerceros` | `bool` | Reintegro de gastos (e-Ticket, e-Factura y exportación) |
 | `CobranzaPropia` | `bool` | e-Ticket o e-Factura de cobranza: líneas no facturables, sin descuentos globales, con referencias |
 | `CompraMonedaExtranjera` | `CompraMonedaExtranjera?` | e-Boleta: compra de moneda extranjera para reventa (`Reventa`, `ReventaPorCuentaAjena`) |
-| `PeriodoDesde`, `PeriodoHasta` | `DateOnly?` | Período facturado |
+| `PeriodoDesde`, `PeriodoHasta` | `DateOnly?` | Período facturado (desde el 01/01/2000; en e-Tickets, e-Facturas, e-Facturas de exportación y e-Boletas) |
 | `FechaValor` | `DateOnly?` | e-Resguardo de organismos del Estado |
 | `NroInterno` | `string?` | Hasta 50 caracteres. Identifica el comprobante en tu sistema: no se emiten dos del mismo tipo con el mismo valor (`CfeDuplicadoException`) |
 | `InfoAdicional` | `string?` | Hasta 150 caracteres |
@@ -177,8 +179,8 @@ Las líneas se numeran por su posición.
 |--------|-------------|
 | `RefCfe` | `Global` (referencia global: solo `Razon`), `TipoCfe`, `Serie`, `NroCfe` (1-9999999), `FechaCfe` (`DateOnly?`, opcional, hasta 60 días posterior a hoy), `MontoCfeRef` y `MonedaCfeRef` (obligatorios en notas; no en el e-Remito), `TipoCambioCfeRef` (obligatorio si la moneda no es el peso), `Razon` (hasta 90). Sin dos referencias al mismo comprobante |
 | `Mandante` | `TipoDocumento`, `CodigoPais` (default `UY`), `Documento` (distinto del emisor, con las reglas del receptor), `Nombre`, `IvaAlDia` |
-| `DescuentoRecargoGlobal` | `Tipo` (`Descuento`/`Recargo`), `Glosa`, `Monto` (sin IVA) o `Porcentaje` (de la suma de las líneas con su indicador; se informa como monto), `IndFact` (base), `Codigo` |
-| `MedioPago` | `Glosa`, `Valor`, `Codigo`, `Orden` |
+| `DescuentoRecargoGlobal` | `Tipo` (`Descuento`/`Recargo`), `Glosa`, `Monto` (en la moneda del comprobante, expresado como las líneas: con IVA o IMEBA incluido si `MontosBrutos` lo indica; al menos 0,01) o `Porcentaje` (mayor a 0 y hasta 100, de la suma de las líneas con su indicador; se informa como monto), `IndFact` (base), `Codigo` |
+| `MedioPago` | `Glosa`, `Valor`, `Codigo`, `Orden` (0-99) |
 | `Totales` | `MontoNoGravado`, `MontoExportacion`, `MontoImpuestoPercibido`, `MontoNetoSuspendido`, `MontoNetoMinimo`, `MontoNetoBasico`, `MontoNetoOtraTasa`, `IvaMinimo`, `IvaBasico`, `IvaOtraTasa`, `MontoTotal`, `MontoRetenido`, `MontoCreditoFiscal` (códigos 2181xxx), `MontoNoFacturable`, `MontoPagar` (total + retenido + no facturable), `MontoNeto`; constantes `TasaIvaMinima` (10) y `TasaIvaBasica` (22) |
 | `TotalRetencion` | `Codigo`, `Valor`, `EsCreditoFiscal` (lo que devuelve `Cfe.RetencionesPorCodigo()`) |
 
@@ -197,13 +199,15 @@ El resultado de `EmitirAsync`. Los datos fiscales son inmutables; el estado ante
 | `Xml` | `string` | XML firmado (conservarlo durante el plazo legal) |
 | `FechaFirma` | `DateTimeOffset` | `TmstFirma` |
 | `CodigoSeguridad` | `string` | `DigestValue` de la firma; los primeros 6 caracteres se imprimen |
-| `UrlQr` | `string` | Contenido del código QR (monto: el total a pagar; el retenido en el e-Resguardo) |
+| `UrlQr` | `string` | Contenido del código QR (monto: el total a pagar; 0 en el e-Remito, el total en el e-Remito de exportación y el retenido en el e-Resguardo) |
 | `FechaReporte` | `DateOnly` | Fecha del reporte diario que lo informa: la de Uruguay de la firma |
 | `IdReceptorDgi`, `TokenDgi` | `string?` | Sobre en que se envió |
 | `EstadoDgi` | `EstadoCfe?` | `Aceptado` (`AE`), `Rechazado` (`BE`), `Observado` (`CE`) o `Reliquidado` (`FE`); `null` sin resultado |
 | `MensajeDgi` | `string?` | Motivos del estado, o el mensaje del rechazo del sobre |
-| `AceptadoPorDgi`, `Enviado` | `bool` | `EstadoDgi == EstadoCfe.Aceptado` / se envió en un sobre recibido |
+| `AceptadoPorDgi`, `Enviado` | `bool` | `EstadoDgi == EstadoCfe.Aceptado` / la DGI lo recibió: en un sobre recibido o porque informó su estado (`ConsultarCfeAsync`) |
 | `AnuladoPorRechazo` | `bool` | La DGI lo rechazó y su número quedó anulado (salvo rechazos E02 y E09) |
+
+`ToString()` devuelve `"{Tipo} {Serie}-{Numero}"`. Un almacenamiento propio lo reconstruye con `new CfeEmitido(documento, cae, numero, totales, fechaFirma, codigoSeguridad, xml) { IdReceptorDgi = …, TokenDgi = …, EstadoDgi = …, MensajeDgi = … }` (`documento` con `FechaEmision` y `Emisor` resueltos; si no, `ArgumentException`).
 
 ## `Cae`
 
@@ -226,8 +230,8 @@ El resultado de `EmitirAsync`. Los datos fiscales son inmutables; el estado ante
 |------|-------------|
 | `AcuseSobre` | `Estado` (`EstadoSobre`: `Recibido` `AS`, `Rechazado` `BS`, `ArchivoRechazado` `BA`), `Recibido`, `Mensaje`, `Motivos`, `RutReceptor`, `IdEmisor`, `IdReceptor`, `Token`, `ConsultarDesde`, `Comprobantes` (los `CfeEmitido` del sobre, en orden), `XmlRespuesta` |
 | `EstadoEnvio` | `Comprobantes` (`EstadoComprobante`), `Procesado`, `TodosAceptados`, `RutReceptor`, `IdEmisor`, `Mensaje`, `XmlRespuesta` |
-| `EstadoComprobante` | `NroOrdinal` (posición en el sobre), `TipoCfe`, `Serie`, `Numero` (opcionales en el acuse), `Estado` (`EstadoCfe`), `Aceptado`, `Motivos` |
-| `AcuseReporte` | `Estado` (`EstadoReporte`: `Recibido` `AR`, `Rechazado` `BR`, `ArchivoRechazado` `BA`), `Recibido`, `Mensaje`, `Motivos`, `IdReceptor`, `Fecha`, `CantidadCfe` |
+| `EstadoComprobante` | `NroOrdinal` (posición en el sobre), `TipoCfe` (`int?`), `Serie`, `Numero` (opcionales en el acuse), `Estado` (`EstadoCfe`), `Aceptado`, `Motivos`, `XmlRespuesta` (solo en la consulta individual) |
+| `AcuseReporte` | `Estado` (`EstadoReporte`: `Recibido` `AR`, `Rechazado` `BR`, `ArchivoRechazado` `BA`), `Recibido`, `Mensaje`, `Motivos`, `IdReceptor`, `Fecha`, `CantidadCfe`, `XmlRespuesta` |
 
 Ver [Códigos DGI](../dgi-codes/).
 
@@ -274,7 +278,22 @@ IAsyncEnumerable<CfeEmitido> ListarCfesAsync(DateOnly fechaReporte, Cancellation
 
 `RegistrarEmisionAsync` es la numeración: avanza el CAE del CFE a su número **y** guarda el CFE en una sola operación atómica, siempre que el CAE siga con el `UltimoNroUsado` leído; si otra emisión lo usó antes, devuelve `false` sin guardar nada y el cliente vuelve a numerar. `ListarCfesAsync` lanza `UruFacturaException` si el almacenamiento no tiene completos los CFE de la fecha (para no enviar un reporte diario incompleto).
 
-`InMemoryStore(TimeProvider? reloj = null)` conserva los CFE de los últimos `DiasRetencionCfe` días (default 7, contando desde hoy) y no tiene los anteriores a su creación. `EfUruFacturaStore` hace el `UPDATE` condicional (token de concurrencia) y el `INSERT` en la misma transacción; `MaxIntentos` (default 100) acota la reserva del número de envío. Sus entidades (`CaeEntity`, `CfeEntity` con `ToCfeEmitido()`) son públicas para consultas propias.
+`InMemoryStore(TimeProvider? reloj = null)` conserva los CFE de los últimos `DiasRetencionCfe` días (default 7, contando desde hoy) y no tiene los anteriores a su creación. `EfUruFacturaStore` hace el `UPDATE` condicional (token de concurrencia) y el `INSERT` en la misma transacción; `MaxIntentos` (default 100) acota la reserva del número de envío. Sus entidades (`CaeEntity`, `CfeEntity` con `ToCfeEmitido()`, `SecuenciaEntity`) son públicas para consultas propias.
+
+`UruFacturaDbContext` (namespace `UruFactura.EntityFrameworkCore`) trae las tablas `UruFacturaCaes`, `UruFacturaCfes` y `UruFacturaSecuencias` (`DbSet` `Caes`, `Cfes` y `Secuencias`). Con un `DbContext` propio, llamá a `modelBuilder.ApplyUruFacturaModel()` en `OnModelCreating` y usá `EfUruFacturaStore<TuContexto>`. Las migraciones se generan en tu aplicación, con tu proveedor.
+
+### `IDgiClient`
+
+```csharp
+Task<AcuseSobre> EnviarSobreAsync(string sobreXml, CancellationToken ct = default);                        // EFACRECEPCIONSOBRE
+Task<EstadoEnvio> ConsultarEnvioAsync(string idReceptor, string token, CancellationToken ct = default);   // EFACCONSULTARESTADOENVIO
+Task<EstadoComprobante> ConsultarCfeAsync(TipoCfe tipo, string serie, long numero, CancellationToken ct = default);  // EFACCONSULTARESTADOCFE
+Task<AcuseReporte> EnviarReporteAsync(string reporteFirmadoXml, CancellationToken ct = default);           // EFACRECEPCIONREPORTE
+Task<IReadOnlyList<EmisorElectronico>> ConsultarEmisoresAsync(string filtroRut, CancellationToken ct = default);   // padrón de emisores
+Task<RespuestaIntercambio> EnviarIntercambioAsync(string url, OperacionIntercambio operacion, string xml, CancellationToken ct = default);
+```
+
+Los rechazos de la DGI van en el resultado; los errores de comunicación (red, timeout, SOAP Fault, HTTP sin acuse) se lanzan como `DgiCommunicationException`.
 
 ---
 
@@ -283,11 +302,12 @@ IAsyncEnumerable<CfeEmitido> ListarCfesAsync(DateOnly fechaReporte, Cancellation
 | Miembro | Descripción |
 |---------|-------------|
 | `CfePdf.GenerarA4(emitido)`, `GenerarTermico(emitido)`, `GenerarQr(emitido)` | Representación impresa (paquete `UruFactura.Pdf`) |
-| `FirmaDigital.VerificarFirma(string xml)` | Verifica la firma de un CFE (por ejemplo, de un proveedor) y devuelve el certificado firmante, o `null` si no es válida. Comprobá que el certificado sea del emisor: la firma sola no lo prueba |
+| `FirmaDigital.VerificarFirma(string xmlFirmado, X509Certificate2? certificadoDelSobre = null)` | Verifica la firma de un CFE (por ejemplo, de un proveedor) y devuelve el certificado firmante, o `null` si no es válida. Si la firma trae solo `X509IssuerSerial` (sin el certificado), se verifica con `certificadoDelSobre`, el de la carátula. Comprobá que el certificado sea del emisor: la firma sola no lo prueba |
 | `moneda.Codigo`, `moneda.EsValida` | Código ISO 4217 de la moneda y si está en la tabla de la DGI |
 | `Rut.EsValido(string? rut)` | 12 dígitos y dígito verificador (módulo 11) correcto |
 | `Ci.EsValida(string? ci)` | Cédula de 6 a 8 dígitos con dígito verificador (módulo 10) correcto |
-| `HoraUruguay.Hoy()` / `Ahora()` | Fecha y hora de Uruguay (UTC−03:00): usalas en lugar de `DateTime.Today` / `Now` |
+| `HoraUruguay.Hoy(TimeProvider? reloj = null)` / `Ahora(reloj)`, `HoraUruguay.Offset` | Fecha y hora de Uruguay (UTC−03:00): usalas en lugar de `DateTime.Today` / `Now` |
+| `TipoCfeExtensions` | `tipo.Familia()` (`FamiliaCfe`), `EsNotaCorreccion()`, `EsNotaCredito()`, `EsContingencia()`, `EsCuentaAjena()`, `EsExportacion()`, `EsRemito()`, `RequiereReceptor()` |
 
 ---
 
@@ -296,6 +316,7 @@ IAsyncEnumerable<CfeEmitido> ListarCfesAsync(DateOnly fechaReporte, Cancellation
 | Enum | Valores |
 |------|---------|
 | `TipoCfe` | 101-103, 111-113, 121-124, 131-133, 141-143, 151-153, 181, 182 y las contingencias 2xx (ver [Tipos de CFE](../cfe-types/)) |
+| `FamiliaCfe` | `Ticket`, `Factura`, `FacturaExportacion`, `Remito`, `RemitoExportacion`, `Resguardo`, `Boleta` |
 | `IndicadorFacturacion` | `Exento` (1), `TasaMinima` (2, 10 %), `TasaBasica` (3, 22 %), `OtraTasa` (4), `EntregaGratuita` (5), `NoFacturable` (6), `NoFacturableNegativo` (7), `RebajaRemito` (8), `AnulacionResguardo` (9), `ExportacionYAsimiladas` (10), `ImpuestoPercibido` (11), `IvaEnSuspenso` (12), `VendedorNoContribuyente` (13), `VendedorIvaMinimo` (14), `VendedorImeba` (15), `IvaMinimoMonotributo` (16), `CompraMonedaExtranjera` (17) |
 | `MontosBrutos` | `IvaIncluido` (1), `ImebaYAdicionalesIncluidos` (2) |
 | `CompraMonedaExtranjera` | `Reventa` (1), `ReventaPorCuentaAjena` (2) |
@@ -308,7 +329,7 @@ IAsyncEnumerable<CfeEmitido> ListarCfesAsync(DateOnly fechaReporte, Cancellation
 | `EstadoCfe` | `Aceptado` (`AE`), `Rechazado` (`BE`), `Observado` (`CE`), `Reliquidado` (`FE`) |
 | `EstadoSobre` | `Recibido` (`AS`), `Rechazado` (`BS`), `ArchivoRechazado` (`BA`) |
 | `EstadoReporte` | `Recibido` (`AR`), `Rechazado` (`BR`), `ArchivoRechazado` (`BA`) |
-| `FormaPago` | `Contado`, `Credito` |
+| `FormaPago` | `Contado` (1), `Credito` (2) |
 | `IndTraslado` | `Venta` (1), `TrasladoInterno` (2) |
 | `TipoMovimientoGlobal` | `Descuento`, `Recargo` |
 | `AlgoritmoFirma` | `Sha256` (default), `Sha1` |
@@ -320,7 +341,7 @@ IAsyncEnumerable<CfeEmitido> ListarCfesAsync(DateOnly fechaReporte, Cancellation
 
 | Excepción | Cuándo |
 |-----------|--------|
-| `UruFacturaException` | Base; configuración inválida, Producción sin almacenamiento, sobre fuera de 1-250 CFE o de más de 2 MB, reporte de una fecha futura o incompleta, intercambio inválido (CFE de distintos receptores, mensaje con firma inválida o para otro RUT) |
+| `UruFacturaException` | Base; configuración inválida, Producción sin almacenamiento, sobre fuera de 1-250 CFE, con un CFE repetido o de más de 2 MB, reporte de una fecha futura o incompleta o con `secEnvio` fuera de 1-99, falta en Producción la UI del año de un comprobante, intercambio inválido (CFE de distintos receptores, mensaje con firma inválida o para otro RUT) |
 | `CfeValidationException` | El CFE no es válido (`Errores`, de tipo `ErrorValidacion`); no se consumió ningún número |
 | `CfeDuplicadoException` | Ya se emitió un CFE del mismo tipo con el mismo `NroInterno` que la DGI no rechazó (`Existente`) |
 | `CaeException` | CAE inválido o superpuesto al registrarlo, CAE que no se puede eliminar, o no hay CAE vigente con números |

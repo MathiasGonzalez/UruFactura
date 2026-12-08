@@ -31,11 +31,11 @@ public sealed record RefCfe
 
     /// <summary>
     /// Monto (total o parcial) del CFE referenciado que se ajusta (<c>MntCFEref</c>), en su moneda.
-    /// Obligatorio en las notas de crédito y débito desde el formato CFE v25; no corresponde en el e-Remito.
+    /// Obligatorio en las notas de crédito y débito; no corresponde en el e-Remito.
     /// </summary>
     public decimal? MontoCfeRef { get; init; }
 
-    /// <summary>Moneda del CFE referenciado (<c>TpoMonedaRef</c>). Obligatoria junto con <see cref="MontoCfeRef"/>.</summary>
+    /// <summary>Moneda del CFE referenciado (<c>TpoMonedaRef</c>). Obligatoria en las notas de crédito y débito.</summary>
     public Moneda? MonedaCfeRef { get; init; }
 
     /// <summary>

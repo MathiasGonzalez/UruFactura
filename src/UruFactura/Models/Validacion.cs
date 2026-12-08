@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml;
 using UruFactura.Formatting;
 
@@ -18,8 +19,14 @@ internal sealed class Validacion
     /// <summary>Máximo de una cantidad (<c>CantType</c>: 14 enteros y 3 decimales).</summary>
     internal const decimal CantidadMaxima = 99_999_999_999_999.999m;
 
+    /// <summary>Máximo del número de un CFE (<c>NroCFEType</c>: hasta 7 dígitos).</summary>
+    internal const long NumeroCfeMaximo = 9_999_999;
+
     /// <summary>Rango de <c>FechaType</c>.</summary>
     internal static readonly DateOnly FechaMinima = new(2011, 10, 1), FechaMaxima = new(2050, 12, 31);
+
+    /// <summary>Mínimo de <c>Fecha_d2000_Type</c> (período facturado y vencimiento); el máximo es <see cref="FechaMaxima"/>.</summary>
+    internal static readonly DateOnly FechaPeriodoMinima = new(2000, 1, 1);
 
     internal List<ErrorValidacion> Errores { get; } = [];
 
@@ -51,12 +58,19 @@ internal sealed class Validacion
             Error(campo, "Supera el máximo del formato CFE (15 dígitos enteros).");
     }
 
-    /// <summary>Fecha dentro del rango de <c>FechaType</c> (01/10/2011 al 31/12/2050).</summary>
-    internal void Fecha(string campo, DateOnly fecha)
+    /// <summary>
+    /// Fecha dentro del rango de <c>FechaType</c> (<see cref="FechaMinima"/> a <see cref="FechaMaxima"/>), o desde
+    /// <paramref name="minima"/> si se indica (<c>Fecha_d2000_Type</c> usa <see cref="FechaPeriodoMinima"/>).
+    /// </summary>
+    internal void Fecha(string campo, DateOnly fecha, DateOnly? minima = null)
     {
-        if (fecha < FechaMinima || fecha > FechaMaxima)
-            Error(campo, "Debe estar entre el 01/10/2011 y el 31/12/2050.");
+        var desde = minima ?? FechaMinima;
+        if (fecha < desde || fecha > FechaMaxima)
+            Error(campo, $"Debe estar entre el {Dia(desde)} y el {Dia(FechaMaxima)}.");
     }
+
+    /// <summary>Fecha para los mensajes (dd/MM/yyyy), con barras en cualquier cultura.</summary>
+    internal static string Dia(DateOnly fecha) => fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
     /// <summary>Tipo de cambio (<c>TipCambioType</c>): de 0,001 a 9999,999 con 3 decimales.</summary>
     internal void TipoCambio(string campo, decimal valor)
@@ -67,14 +81,12 @@ internal sealed class Validacion
 
     /// <summary>
     /// Código de país (<c>CodPaisType</c>): uno de los códigos ISO 3166-1 alfa-2 que admite la DGI, o "99" (país que
-    /// no está en la tabla) si <paramref name="admiteSinTabla"/>.
+    /// no está en la tabla).
     /// </summary>
-    internal void CodigoPais(string campo, string? valor, bool admiteSinTabla = false)
+    internal void CodigoPais(string campo, string? valor)
     {
-        if (valor is null || !CodigosPais.Contains(valor) && !(admiteSinTabla && valor == "99"))
-            Error(campo, admiteSinTabla
-                ? "Debe ser un código de país ISO 3166-1 de 2 letras admitido por la DGI (ej: \"US\"), o \"99\" si el país no está en la tabla."
-                : "Debe ser un código de país ISO 3166-1 de 2 letras admitido por la DGI (ej: \"UY\", \"US\").");
+        if (valor is null || !CodigosPais.Contains(valor) && valor != "99")
+            Error(campo, "Debe ser un código de país ISO 3166-1 de 2 letras admitido por la DGI (ej: \"US\"), o \"99\" si el país no está en la tabla.");
     }
 
     /// <summary>País de un documento: el indicado, en mayúsculas, o "UY" si se omite.</summary>
@@ -123,7 +135,7 @@ internal sealed class Validacion
                 Error($"{prefijo}.CodigoPais", "El DNI es de Argentina, Brasil, Chile o Paraguay (\"AR\", \"BR\", \"CL\" o \"PY\").");
         }
         else
-            CodigoPais($"{prefijo}.CodigoPais", pais, admiteSinTabla: true);
+            CodigoPais($"{prefijo}.CodigoPais", pais);
         Texto(campo, documento, 20, obligatorio: true);
     }
 

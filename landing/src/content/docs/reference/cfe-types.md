@@ -79,7 +79,7 @@ var exportacion = new Cfe(TipoCfe.EFacturaExportacion)
 ```
 
 ### Notas de Crédito (102, 112, 122) y de Débito (103, 113, 123)
-Para **ajustar a la baja o al alza** un CFE emitido. Deben referenciarlo con su monto y moneda (obligatorios desde el formato CFE v25.01).
+Para **ajustar a la baja o al alza** un CFE emitido. Deben referenciarlo con su monto y moneda (obligatorios en las notas).
 
 ```csharp
 var nc = new Cfe(TipoCfe.NotaCreditoETicket)
