@@ -14,7 +14,7 @@ public class IntercambioTests
     /// <summary>RUT del cliente de los CFE de prueba (receptor electrónico).</summary>
     private const string RutReceptor = "214844360018";
 
-    private static readonly X509Certificate2 CertificadoReceptor = TestData.CertificadoAutofirmado();
+    private static readonly X509Certificate2 CertificadoReceptor = TestData.CertificadoAutofirmado(RutReceptor);
 
     /// <summary>El emisor de prueba, con CAE de e-Factura y de su nota de crédito.</summary>
     private static async Task<(UruFacturaClient Cliente, DgiStub Dgi)> Emisor()

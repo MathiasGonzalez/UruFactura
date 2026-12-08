@@ -29,7 +29,7 @@ public static class FirmaDigital
     /// <remarks>
     /// Una firma válida solo prueba que el documento no cambió desde que lo firmó el titular del
     /// certificado devuelto, que viene en el propio XML: compruebe que pertenece al emisor (por ejemplo,
-    /// que su sujeto contenga el RUT del <c>RUCEmisor</c>) y, si corresponde, su cadena de confianza.
+    /// con <see cref="Rut.EsDelCertificado"/> y el <c>RUCEmisor</c>) y, si corresponde, su cadena de confianza.
     /// </remarks>
     public static X509Certificate2? VerificarFirma(string xmlFirmado, X509Certificate2? certificadoDelSobre = null)
     {

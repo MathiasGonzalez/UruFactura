@@ -56,6 +56,17 @@ public sealed record UruFacturaConfig
     /// </summary>
     public IReadOnlyDictionary<int, decimal> UnidadIndexada { get; init; } = new Dictionary<int, decimal>();
 
+    /// <summary>
+    /// Decide si el certificado que firma un mensaje del intercambio entre emisores (el de la carátula de un sobre
+    /// recibido, el de un acuse o una respuesta del receptor y el de una comunicación de anulación) es del RUT que
+    /// dice enviarlo. Por defecto, <see cref="Rut.EsDelCertificado"/>: el sujeto debe tener <c>serialNumber</c> igual a
+    /// <c>RUC</c> más el RUT. Reemplácelo si sus contrapartes firman con certificados identificados de otra forma
+    /// (BPS, DGR o cédula de persona física) o para validar además la cadena de confianza.
+    /// </summary>
+    public Func<X509Certificate2, string, bool>? CertificadoEsDelRut { get; init; }
+
+    internal Func<X509Certificate2, string, bool> CertificadoEsDelRutEfectivo => CertificadoEsDelRut ?? Rut.EsDelCertificado;
+
     internal const string UrlEnvioHomologacion = "https://efactura.dgi.gub.uy:6443/ePrueba/ws_eprueba";
     internal const string UrlConsultasHomologacion = "https://efactura.dgi.gub.uy:6460/ePrueba/ws_consultasPrueba";
 
