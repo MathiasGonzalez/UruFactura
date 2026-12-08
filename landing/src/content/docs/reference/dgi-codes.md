@@ -95,7 +95,7 @@ respuesta v19). `RecibirSobreAsync` aplica los controles automáticos y `Respond
 | Código | Motivo | Control en `RecibirSobreAsync` |
 |--------|--------|--------------------------------|
 | `S01` | Formato del archivo no es el indicado | No es un `EnvioCFE_entreEmpresas` |
-| `S02` | No coincide RUC de Sobre, Certificado, envío o CFE | El sobre o un CFE no es para este RUT, o un CFE es de otro emisor |
+| `S02` | No coincide RUC de Sobre, Certificado, envío o CFE | El sobre o un CFE no es para este RUT, un CFE es de otro emisor o el certificado de la carátula no es del RUT emisor |
 | `S03` | Certificado electrónico no es válido | El certificado de la carátula no se lee o no estaba vigente en la fecha del sobre |
 | `S04` | No cumple validaciones según Formato de sobre | Versión, fecha o cantidad de CFE inválidas |
 | `S05` | No coinciden cantidad CFE de carátula y contenido | `CantCFE` distinta de los CFE del sobre |
